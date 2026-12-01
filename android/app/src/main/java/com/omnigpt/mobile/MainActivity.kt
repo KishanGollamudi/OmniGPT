@@ -11,6 +11,7 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -18,6 +19,8 @@ import android.text.InputType
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowInsets
+import android.view.WindowManager
 import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.EditText
@@ -68,6 +71,10 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         window.statusBarColor = Color.rgb(7, 10, 19)
         window.navigationBarColor = Color.rgb(7, 10, 19)
+        window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
+            View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
+            View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+        window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         serverUrl = preferences.getString(KEY_SERVER, DEFAULT_SERVER) ?: DEFAULT_SERVER
         bearerToken = preferences.getString(KEY_TOKEN, "").orEmpty()
         role = preferences.getString(KEY_ROLE, "").orEmpty()
@@ -85,11 +92,21 @@ class MainActivity : Activity() {
             isFillViewport = true
             setBackgroundColor(COLOR_BACKGROUND)
         }
+        applySystemInsets(scroll, includeIme = true)
         val page = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
             setPadding(dp(22), dp(28), dp(22), dp(28))
         }
+        page.addView(text(
+            "Welcome !!!, Mr Kishan Gollamudi -- Please Sign in the below to access Omni GPT",
+            18,
+            COLOR_TEXT,
+            bold = true
+        ).apply {
+            gravity = Gravity.CENTER
+            setPadding(0, 0, 0, dp(18))
+        }, matchWidth())
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(22), dp(22), dp(22), dp(22))
@@ -207,21 +224,28 @@ class MainActivity : Activity() {
             setPadding(dp(14), dp(10), dp(14), dp(10))
             setBackgroundColor(COLOR_BACKGROUND)
         }
+        applySystemInsets(root)
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
         header.addView(createBrand(32, 18), LinearLayout.LayoutParams(0, dp(44), 1f))
         header.addView(actionButton("Server").apply {
+            minHeight = dp(34)
+            minimumHeight = dp(34)
+            setPadding(dp(8), 0, dp(8), 0)
             setOnClickListener { showServerSettings() }
-        })
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)))
         header.addView(actionButton("Sign out").apply {
+            minHeight = dp(34)
+            minimumHeight = dp(34)
+            setPadding(dp(8), 0, dp(8), 0)
             setOnClickListener {
                 clearAuthentication()
                 showLogin()
             }
-        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(42)).apply {
-            marginStart = dp(6)
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)).apply {
+            marginStart = dp(4)
         })
         root.addView(header, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
@@ -248,7 +272,6 @@ class MainActivity : Activity() {
         val scroll = ScrollView(this).apply {
             isFillViewport = true
             isVerticalScrollBarEnabled = true
-            background = rounded(COLOR_CHAT, COLOR_BORDER, 14)
         }
         val chatText = text("", 15, COLOR_TEXT).apply {
             typeface = Typeface.create("sans-serif", Typeface.NORMAL)
@@ -267,6 +290,12 @@ class MainActivity : Activity() {
             bottomMargin = dp(8)
         })
 
+        val status = text(if (role.isBlank()) "Ready" else "Signed in · $role", 12, COLOR_MUTED).apply {
+            setPadding(dp(2), dp(6), dp(2), dp(4))
+        }
+        statusView = status
+        root.addView(status, matchWidth())
+
         val tools = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -281,18 +310,13 @@ class MainActivity : Activity() {
         })
         root.addView(tools, matchWidth())
 
-        val status = text(if (role.isBlank()) "Ready" else "Signed in · $role", 12, COLOR_MUTED).apply {
-            setPadding(dp(2), dp(6), dp(2), dp(4))
-        }
-        statusView = status
-        root.addView(status, matchWidth())
-
         val composer = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.BOTTOM
             setPadding(dp(10), dp(6), dp(6), dp(6))
             background = rounded(COLOR_SURFACE, COLOR_BORDER, 22)
         }
+        applyImeInsets(composer)
         val input = EditText(this).apply {
             hint = "Ask a DevOps / SRE question…"
             setHintTextColor(COLOR_MUTED)
@@ -756,6 +780,56 @@ class MainActivity : Activity() {
         ViewGroup.LayoutParams.WRAP_CONTENT
     )
 
+    private fun applySystemInsets(view: View, includeIme: Boolean = false) {
+        val initialLeft = view.paddingLeft
+        val initialTop = view.paddingTop
+        val initialRight = view.paddingRight
+        val initialBottom = view.paddingBottom
+        view.setOnApplyWindowInsetsListener { target, insets ->
+            val statusTop: Int
+            val navigationBottom: Int
+            val imeBottom: Int
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                statusTop = insets.getInsets(WindowInsets.Type.statusBars()).top
+                navigationBottom = insets.getInsets(WindowInsets.Type.navigationBars()).bottom
+                imeBottom = insets.getInsets(WindowInsets.Type.ime()).bottom
+            } else {
+                statusTop = insets.systemWindowInsetTop
+                navigationBottom = insets.systemWindowInsetBottom
+                imeBottom = 0
+            }
+            target.setPadding(
+                initialLeft,
+                initialTop + statusTop,
+                initialRight,
+                initialBottom + if (includeIme) maxOf(navigationBottom, imeBottom) else navigationBottom
+            )
+            insets
+        }
+    }
+
+    private fun applyImeInsets(view: View) {
+        val initialBottom = view.paddingBottom
+        view.setOnApplyWindowInsetsListener { target, insets ->
+            val navigationBottom: Int
+            val imeBottom: Int
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                navigationBottom = insets.getInsets(WindowInsets.Type.navigationBars()).bottom
+                imeBottom = insets.getInsets(WindowInsets.Type.ime()).bottom
+            } else {
+                navigationBottom = insets.systemWindowInsetBottom
+                imeBottom = 0
+            }
+            target.setPadding(
+                target.paddingLeft,
+                target.paddingTop,
+                target.paddingRight,
+                initialBottom + (imeBottom - navigationBottom).coerceAtLeast(0)
+            )
+            insets
+        }
+    }
+
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
     override fun onDestroy() {
@@ -775,7 +849,6 @@ class MainActivity : Activity() {
         private const val REQUEST_EXPORT = 101
         private val COLOR_BACKGROUND = Color.rgb(7, 10, 19)
         private val COLOR_SURFACE = Color.rgb(16, 21, 34)
-        private val COLOR_CHAT = Color.rgb(10, 14, 24)
         private val COLOR_INPUT = Color.rgb(15, 21, 37)
         private val COLOR_BUTTON = Color.rgb(31, 40, 59)
         private val COLOR_BORDER = Color.rgb(54, 68, 96)
