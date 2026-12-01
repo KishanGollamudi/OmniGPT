@@ -1,5 +1,6 @@
 package com.omnigpt.mobile
 
+import android.animation.ValueAnimator
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.ClipData
@@ -7,7 +8,11 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.res.ColorStateList
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.RadialGradient
+import android.graphics.Shader
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
@@ -21,9 +26,11 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
 import android.view.WindowManager
+import android.view.animation.AccelerateDecelerateInterpolator
 import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -60,12 +67,15 @@ class MainActivity : Activity() {
     private var busy = false
     private var pendingMarkdownExport: String? = null
     private var statusView: TextView? = null
+    private var responseOrbView: View? = null
     private var promptInput: EditText? = null
     private var sendButton: Button? = null
     private var sessionSpinner: Spinner? = null
     private var newSessionButton: Button? = null
-    private var conversationView: TextView? = null
+    private var conversationContent: LinearLayout? = null
     private var conversationScroll: ScrollView? = null
+    private var renderedSessionId: String? = null
+    private val renderedMessageBodies = mutableListOf<TextView>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -110,7 +120,7 @@ class MainActivity : Activity() {
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(22), dp(22), dp(22), dp(22))
-            background = rounded(COLOR_SURFACE, COLOR_BORDER, 18)
+            background = rounded(COLOR_GLASS, COLOR_GLASS_BORDER, 22)
         }
         card.addView(createBrand(44, 22))
         card.addView(text("Sign in to your DevOps & SRE console.", 14, COLOR_MUTED).apply {
@@ -255,7 +265,8 @@ class MainActivity : Activity() {
         val historyRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, dp(4), 0, dp(8))
+            setPadding(dp(8), dp(4), dp(8), dp(8))
+            background = rounded(COLOR_GLASS, COLOR_GLASS_BORDER, 18)
         }
         val spinner = Spinner(this)
         sessionSpinner = spinner
@@ -273,14 +284,18 @@ class MainActivity : Activity() {
             isFillViewport = true
             isVerticalScrollBarEnabled = true
         }
-        val chatText = text("", 15, COLOR_TEXT).apply {
-            typeface = Typeface.create("sans-serif", Typeface.NORMAL)
-            setLineSpacing(dp(3).toFloat(), 1f)
-            setTextIsSelectable(true)
-            setPadding(dp(16), dp(14), dp(16), dp(18))
+        val chatContent = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(dp(8), dp(10), dp(8), dp(14))
         }
-        conversationView = chatText
-        scroll.addView(chatText, matchWidth())
+        conversationContent = chatContent
+        renderedSessionId = null
+        renderedMessageBodies.clear()
+        scroll.addView(chatContent, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT
+        ))
         conversationScroll = scroll
         root.addView(scroll, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
@@ -290,11 +305,28 @@ class MainActivity : Activity() {
             bottomMargin = dp(8)
         })
 
+        val statusRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val responseOrb = OmniOrbView(this).apply {
+            visibility = View.GONE
+            contentDescription = "Omni is responding"
+        }
+        responseOrbView = responseOrb
+        statusRow.addView(responseOrb, LinearLayout.LayoutParams(dp(22), dp(22)).apply {
+            marginEnd = dp(4)
+        })
         val status = text(if (role.isBlank()) "Ready" else "Signed in · $role", 12, COLOR_MUTED).apply {
             setPadding(dp(2), dp(6), dp(2), dp(4))
         }
         statusView = status
-        root.addView(status, matchWidth())
+        statusRow.addView(status, LinearLayout.LayoutParams(
+            0,
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            1f
+        ))
+        root.addView(statusRow, matchWidth())
 
         val tools = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -314,7 +346,7 @@ class MainActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.BOTTOM
             setPadding(dp(10), dp(6), dp(6), dp(6))
-            background = rounded(COLOR_SURFACE, COLOR_BORDER, 22)
+            background = rounded(COLOR_GLASS, COLOR_GLASS_BORDER, 22)
         }
         applyImeInsets(composer)
         val input = EditText(this).apply {
@@ -401,6 +433,7 @@ class MainActivity : Activity() {
         session.messages.add(assistantMessage)
         promptInput?.setText("")
         busy = true
+        responseOrbView?.visibility = View.VISIBLE
         sendButton?.isEnabled = false
         sessionSpinner?.isEnabled = false
         newSessionButton?.isEnabled = false
@@ -456,6 +489,7 @@ class MainActivity : Activity() {
                 }
                 updatedSummary?.let { session.summary = it }
                 busy = false
+                responseOrbView?.visibility = View.GONE
                 sessionSpinner?.isEnabled = true
                 newSessionButton?.isEnabled = true
                 persistSessions()
@@ -558,18 +592,76 @@ class MainActivity : Activity() {
 
     private fun renderMessages() {
         val session = sessions.getOrNull(activeSessionIndex) ?: return
-        val display = if (session.messages.isEmpty()) {
-            "Ask a concise DevOps or SRE question to get started."
-        } else {
-            buildString {
-                session.messages.forEach { message ->
-                    append(if (message.role == "user") "## You\n" else "## OmniGPT\n")
-                    append(message.content)
-                    append("\n\n")
+        val content = conversationContent ?: return
+        val sessionChanged = renderedSessionId != session.id
+        val needsRebuild = sessionChanged || renderedMessageBodies.size != session.messages.size
+
+        if (session.messages.isEmpty()) {
+            if (sessionChanged || content.childCount == 0) {
+                content.removeAllViews()
+                renderedMessageBodies.clear()
+                content.gravity = Gravity.CENTER
+                val hero = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    gravity = Gravity.CENTER
                 }
-            }.trim()
+                hero.addView(OmniOrbView(this), LinearLayout.LayoutParams(dp(184), dp(184)))
+                hero.addView(text("Omni", 24, COLOR_TEXT, bold = true).apply {
+                    gravity = Gravity.CENTER
+                    setPadding(0, dp(4), 0, 0)
+                }, matchWidth())
+                hero.addView(text("Your AI companion for DevOps & SRE", 14, COLOR_MUTED).apply {
+                    gravity = Gravity.CENTER
+                    setPadding(0, dp(6), 0, 0)
+                }, matchWidth())
+                content.addView(hero, LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ))
+                renderedSessionId = session.id
+            }
+        } else {
+            if (needsRebuild) {
+                content.removeAllViews()
+                renderedMessageBodies.clear()
+                content.gravity = Gravity.TOP
+                session.messages.forEach { message ->
+                    val card = LinearLayout(this).apply {
+                        orientation = LinearLayout.VERTICAL
+                        setPadding(dp(16), dp(12), dp(16), dp(14))
+                        background = rounded(
+                            if (message.role == "user") COLOR_GLASS_USER else COLOR_GLASS,
+                            COLOR_GLASS_BORDER,
+                            20
+                        )
+                    }
+                    card.addView(text(
+                        if (message.role == "user") "You" else "Omni",
+                        12,
+                        COLOR_ORB_ACCENT,
+                        bold = true
+                    ), matchWidth())
+                    val body = text(message.content, 15, COLOR_TEXT).apply {
+                        typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+                        setLineSpacing(dp(3).toFloat(), 1f)
+                        setTextIsSelectable(true)
+                        setPadding(0, dp(5), 0, 0)
+                    }
+                    renderedMessageBodies.add(body)
+                    card.addView(body, matchWidth())
+                    content.addView(card, LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                    ).apply {
+                        bottomMargin = dp(10)
+                    })
+                }
+                renderedSessionId = session.id
+            }
+            session.messages.forEachIndexed { index, message ->
+                renderedMessageBodies[index].text = message.content
+            }
         }
-        conversationView?.text = display
         conversationScroll?.post { conversationScroll?.fullScroll(View.FOCUS_DOWN) }
     }
 
@@ -716,17 +808,116 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
             val logo = ImageView(this@MainActivity).apply {
                 setImageResource(R.drawable.logo_north_star)
-                contentDescription = "OmniGPT North Pole Star"
+                contentDescription = "Omni North Pole Star"
                 scaleType = ImageView.ScaleType.FIT_CENTER
             }
             addView(logo, LinearLayout.LayoutParams(dp(sizeDp), dp(sizeDp)))
-            addView(text("OmniGPT", titleSizeSp, COLOR_TEXT, bold = true), LinearLayout.LayoutParams(
+            addView(text("Omni", titleSizeSp, COLOR_TEXT, bold = true), LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
             ).apply {
                 marginStart = dp(10)
             })
         }
+
+    private inner class OmniOrbView(context: Context) : View(context) {
+        private val haloPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val corePaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = dp(1).toFloat()
+            color = Color.argb(110, 179, 231, 255)
+        }
+        private val highlightPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(180, 240, 252, 255)
+        }
+        private var centerX = 0f
+        private var centerY = 0f
+        private var coreRadius = 0f
+        private var pulse = 0.5f
+        private val animator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 2600
+            repeatCount = ValueAnimator.INFINITE
+            repeatMode = ValueAnimator.REVERSE
+            interpolator = AccelerateDecelerateInterpolator()
+            addUpdateListener {
+                pulse = it.animatedValue as Float
+                invalidate()
+            }
+        }
+
+        init {
+            contentDescription = "Omni AI orb"
+        }
+
+        override fun onSizeChanged(width: Int, height: Int, oldWidth: Int, oldHeight: Int) {
+            super.onSizeChanged(width, height, oldWidth, oldHeight)
+            centerX = width / 2f
+            centerY = height / 2f
+            coreRadius = minOf(width, height) * 0.31f
+            haloPaint.shader = RadialGradient(
+                centerX,
+                centerY,
+                coreRadius * 2.35f,
+                intArrayOf(
+                    Color.argb(90, 93, 197, 255),
+                    Color.argb(36, 57, 134, 255),
+                    Color.TRANSPARENT
+                ),
+                floatArrayOf(0.35f, 0.72f, 1f),
+                Shader.TileMode.CLAMP
+            )
+            corePaint.shader = RadialGradient(
+                centerX - coreRadius * 0.22f,
+                centerY - coreRadius * 0.28f,
+                coreRadius * 1.45f,
+                intArrayOf(
+                    Color.rgb(220, 248, 255),
+                    Color.rgb(105, 198, 255),
+                    Color.rgb(57, 127, 245),
+                    Color.rgb(25, 45, 114)
+                ),
+                floatArrayOf(0f, 0.3f, 0.68f, 1f),
+                Shader.TileMode.CLAMP
+            )
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            val scale = 0.94f + pulse * 0.08f
+            canvas.save()
+            canvas.scale(scale, scale, centerX, centerY)
+            canvas.drawCircle(centerX, centerY, coreRadius * 2.35f, haloPaint)
+            canvas.drawCircle(centerX, centerY, coreRadius * 1.28f, ringPaint)
+            canvas.drawCircle(centerX, centerY, coreRadius, corePaint)
+            canvas.drawCircle(
+                centerX - coreRadius * 0.3f,
+                centerY - coreRadius * 0.34f,
+                coreRadius * 0.13f,
+                highlightPaint
+            )
+            canvas.restore()
+        }
+
+        override fun onAttachedToWindow() {
+            super.onAttachedToWindow()
+            if (visibility == View.VISIBLE) animator.start()
+        }
+
+        override fun onDetachedFromWindow() {
+            animator.cancel()
+            super.onDetachedFromWindow()
+        }
+
+        override fun onVisibilityChanged(changedView: View, visibility: Int) {
+            super.onVisibilityChanged(changedView, visibility)
+            if (visibility == View.VISIBLE && isAttachedToWindow) {
+                if (!animator.isStarted) animator.start()
+            } else {
+                animator.cancel()
+            }
+        }
+    }
 
     private fun text(
         value: String,
@@ -848,10 +1039,13 @@ class MainActivity : Activity() {
         private const val KEY_ACTIVE_SESSION = "active_session_id"
         private const val REQUEST_EXPORT = 101
         private val COLOR_BACKGROUND = Color.rgb(7, 10, 19)
-        private val COLOR_SURFACE = Color.rgb(16, 21, 34)
         private val COLOR_INPUT = Color.rgb(15, 21, 37)
         private val COLOR_BUTTON = Color.rgb(31, 40, 59)
         private val COLOR_BORDER = Color.rgb(54, 68, 96)
+        private val COLOR_GLASS = Color.argb(175, 18, 24, 38)
+        private val COLOR_GLASS_USER = Color.argb(168, 24, 42, 64)
+        private val COLOR_GLASS_BORDER = Color.argb(48, 255, 255, 255)
+        private val COLOR_ORB_ACCENT = Color.rgb(122, 206, 255)
         private val COLOR_TEXT = Color.rgb(239, 244, 255)
         private val COLOR_MUTED = Color.rgb(157, 171, 198)
         private val COLOR_PRIMARY = Color.rgb(137, 200, 255)
