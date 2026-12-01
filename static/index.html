@@ -3,6 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" type="image/svg+xml" href="/static/logo-north-star.svg" />
   <title>OmniGPT // Terminal</title>
   <style>
     :root {
@@ -174,19 +175,11 @@
     }
 
     .brand-mark {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      width: 34px;
-      height: 34px;
-      border-radius: 50%;
-      background: radial-gradient(circle at 35% 30%, #e8f4ff, #87baff 30%, #716fce 62%, #181b2b 100%);
-      border: 1px solid rgba(181, 217, 255, .65);
-      color: var(--accent-gold);
-      font-family: var(--font-mono);
-      font-weight: 700;
-      font-size: 0;
-      box-shadow: 0 0 22px rgba(109, 167, 255, .42), inset -5px -5px 12px rgba(4, 8, 24, .6);
+      display: block;
+      width: 32px;
+      height: 32px;
+      object-fit: contain;
+      filter: drop-shadow(0 0 7px rgba(255, 255, 255, .65));
     }
 
     .brand-title {
@@ -278,7 +271,20 @@
       box-shadow: 0 24px 80px rgba(0, 0, 0, .48), 0 0 36px rgba(54, 108, 205, .14);
       backdrop-filter: blur(18px);
     }
-    .login-card h1 { font: 700 20px var(--font-mono); color: var(--accent-gold); margin-bottom: 8px; }
+    .login-brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 8px;
+      color: var(--accent-gold);
+      font: 700 20px var(--font-mono);
+    }
+    .login-brand img {
+      width: 40px;
+      height: 40px;
+      object-fit: contain;
+      filter: drop-shadow(0 0 7px rgba(255, 255, 255, .8)) drop-shadow(0 0 14px rgba(133, 186, 255, .55));
+    }
     .login-card p { color: var(--text-secondary); font-size: 13px; margin-bottom: 18px; }
     .login-card label, .admin-drawer label { display: block; font: 12px var(--font-mono); color: var(--text-secondary); margin: 12px 0 6px; }
     .login-card .field, .admin-drawer .field { width: 100%; }
@@ -990,7 +996,7 @@
     <div class="login-content">
       <p class="login-welcome">Welcome !!!, Mr Kishan Gollamudi -- Please Sign in the below to access Omni GPT</p>
       <form id="loginForm" class="login-card">
-        <h1>&gt;_ OmniGPT</h1>
+        <h1 class="login-brand"><img src="/static/logo-north-star.svg" alt="OmniGPT North Pole Star" /><span>OmniGPT</span></h1>
         <p>Sign in to open the DevOps &amp; SRE console.</p>
         <label for="loginUsername">Username</label>
         <input id="loginUsername" class="field" autocomplete="username" />
@@ -1005,7 +1011,7 @@
   <div id="appShell" class="app-shell hidden">
     <header class="topbar">
       <div class="brand">
-        <div class="brand-mark">&gt;_</div>
+        <img class="brand-mark" src="/static/logo-north-star.svg" alt="OmniGPT North Pole Star" />
         <div>
           <div class="brand-title">OmniGPT</div>
           <div class="brand-sub">DevOps &amp; SRE Console</div>

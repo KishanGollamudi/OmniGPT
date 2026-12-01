@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-label="OmniGPT North Pole Star">
+  <defs>
+    
+    <radialGradient id="coreBloom" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="1" />
+      <stop offset="22%" stop-color="#ffffff" stop-opacity="0.92" />
+      <stop offset="48%" stop-color="#dceeff" stop-opacity="0.34" />
+      <stop offset="78%" stop-color="#9ecbff" stop-opacity="0.08" />
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0" />
+    </radialGradient>
+
+    
+    <linearGradient id="rayX" x1="0%" y1="50%" x2="100%" y2="50%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0" />
+      <stop offset="25%" stop-color="#ffffff" stop-opacity="0.45" />
+      <stop offset="50%" stop-color="#ffffff" stop-opacity="1" />
+      <stop offset="75%" stop-color="#ffffff" stop-opacity="0.45" />
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0" />
+    </linearGradient>
+
+    <linearGradient id="rayY" x1="50%" y1="0%" x2="50%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0" />
+      <stop offset="25%" stop-color="#ffffff" stop-opacity="0.45" />
+      <stop offset="50%" stop-color="#ffffff" stop-opacity="1" />
+      <stop offset="75%" stop-color="#ffffff" stop-opacity="0.45" />
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0" />
+    </linearGradient>
+
+    <filter id="starGlow" x="-35%" y="-35%" width="170%" height="170%">
+      <feGaussianBlur stdDeviation="3.2" result="soft" />
+      <feMerge>
+        <feMergeNode in="soft" />
+        <feMergeNode in="SourceGraphic" />
+      </feMerge>
+    </filter>
+  </defs>
+
+  
+  <circle cx="128" cy="128" r="112" fill="url(#coreBloom)" />
+
+  <g filter="url(#starGlow)">
+    
+    <polygon fill="url(#rayX)" opacity="0.72" points="128,128 125.2,125.2 58,58 126.4,124.0 128,128 130.8,125.2 198,58 132.0,126.4" />
+    <polygon fill="url(#rayX)" opacity="0.72" points="128,128 130.8,130.8 198,198 129.6,132.0 128,128 125.2,130.8 58,198 124.0,129.6" />
+
+    
+    <polygon fill="url(#rayX)" points="8,128 120,125.6 128,120 136,125.6 248,128 136,130.4 128,136 120,130.4" />
+    <polygon fill="url(#rayY)" points="128,8 130.4,120 136,128 130.4,136 128,248 125.6,136 120,128 125.6,120" />
+
+    
+    <circle cx="128" cy="128" r="24" fill="url(#coreBloom)" />
+    <circle cx="128" cy="128" r="9.5" fill="#ffffff" />
+  </g>
+</svg>
