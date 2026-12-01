@@ -1,0 +1,787 @@
+package com.omnigpt.mobile
+
+import android.app.Activity
+import android.app.AlertDialog
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.content.res.ColorStateList
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.net.Uri
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.text.InputType
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.ArrayAdapter
+import android.widget.Button
+import android.widget.EditText
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.Spinner
+import android.widget.TextView
+import android.widget.Toast
+import org.json.JSONArray
+import org.json.JSONException
+import org.json.JSONObject
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.UUID
+import java.util.concurrent.Executors
+
+private data class ChatMessage(val role: String, var content: String)
+
+private data class ChatSession(
+    val id: String = UUID.randomUUID().toString(),
+    var title: String = "New Chat",
+    val messages: MutableList<ChatMessage> = mutableListOf(),
+    var summary: String = ""
+)
+
+class MainActivity : Activity() {
+    private val preferences by lazy { getSharedPreferences("omnigpt", Context.MODE_PRIVATE) }
+    private val worker = Executors.newSingleThreadExecutor()
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val sessions = mutableListOf<ChatSession>()
+    private var activeSessionIndex = 0
+    private var serverUrl = ""
+    private var bearerToken = ""
+    private var role = ""
+    private var busy = false
+    private var pendingMarkdownExport: String? = null
+    private var statusView: TextView? = null
+    private var promptInput: EditText? = null
+    private var sendButton: Button? = null
+    private var sessionSpinner: Spinner? = null
+    private var newSessionButton: Button? = null
+    private var conversationView: TextView? = null
+    private var conversationScroll: ScrollView? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        window.statusBarColor = Color.rgb(7, 10, 19)
+        window.navigationBarColor = Color.rgb(7, 10, 19)
+        serverUrl = preferences.getString(KEY_SERVER, DEFAULT_SERVER) ?: DEFAULT_SERVER
+        bearerToken = preferences.getString(KEY_TOKEN, "").orEmpty()
+        role = preferences.getString(KEY_ROLE, "").orEmpty()
+        loadSessions()
+
+        if (bearerToken.isBlank()) {
+            showLogin()
+        } else {
+            verifySavedSession()
+        }
+    }
+
+    private fun showLogin(message: String? = null) {
+        val scroll = ScrollView(this).apply {
+            fillViewport = true
+            setBackgroundColor(COLOR_BACKGROUND)
+        }
+        val page = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(dp(22), dp(28), dp(22), dp(28))
+        }
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(22), dp(22), dp(22), dp(22))
+            background = rounded(COLOR_SURFACE, COLOR_BORDER, 18)
+        }
+        card.addView(createBrand(44, 22))
+        card.addView(text("Sign in to your DevOps & SRE console.", 14, COLOR_MUTED).apply {
+            setPadding(0, dp(8), 0, dp(14))
+        })
+
+        card.addView(text("Server URL", 12, COLOR_MUTED))
+        val serverInput = editField("https://omnigpt-flqo.onrender.com", false).apply {
+            setText(serverUrl)
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+        }
+        card.addView(serverInput, matchWidth())
+
+        card.addView(text("Username (optional for access key)", 12, COLOR_MUTED).apply {
+            setPadding(0, dp(10), 0, 0)
+        })
+        val usernameInput = editField("Username", false)
+        card.addView(usernameInput, matchWidth())
+
+        card.addView(text("Password or user access key", 12, COLOR_MUTED).apply {
+            setPadding(0, dp(10), 0, 0)
+        })
+        val passwordInput = editField("Password or access key", true)
+        card.addView(passwordInput, matchWidth())
+
+        val status = text(message.orEmpty(), 13, COLOR_ERROR).apply {
+            setPadding(0, dp(8), 0, dp(4))
+        }
+        card.addView(status, matchWidth())
+        val signIn = actionButton("Sign in")
+        card.addView(signIn, matchWidth())
+        page.addView(card, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        ))
+        scroll.addView(page)
+        setContentView(scroll)
+
+        signIn.setOnClickListener {
+            val base = serverInput.text.toString().trim().trimEnd('/')
+            val username = usernameInput.text.toString().trim()
+            val password = passwordInput.text.toString()
+            if (!validServerUrl(base)) {
+                status.text = "Enter a valid http:// or https:// server URL."
+                return@setOnClickListener
+            }
+            if (password.isBlank()) {
+                status.text = "Enter your password or user access key."
+                return@setOnClickListener
+            }
+            serverUrl = base
+            preferences.edit().putString(KEY_SERVER, serverUrl).apply()
+            signIn.isEnabled = false
+            status.setTextColor(COLOR_MUTED)
+            status.text = "Signing in…"
+            worker.execute {
+                try {
+                    val response = requestJson(
+                        path = "/api/auth/login",
+                        method = "POST",
+                        body = JSONObject()
+                            .put("username", username)
+                            .put("password", password)
+                            .put("access_key", password)
+                    )
+                    val token = response.getString("access_token")
+                    val accountRole = response.optString("role", "user")
+                    mainHandler.post {
+                        bearerToken = token
+                        role = accountRole
+                        preferences.edit()
+                            .putString(KEY_TOKEN, token)
+                            .putString(KEY_ROLE, accountRole)
+                            .apply()
+                        showWorkspace()
+                    }
+                } catch (error: Exception) {
+                    mainHandler.post {
+                        signIn.isEnabled = true
+                        status.setTextColor(COLOR_ERROR)
+                        status.text = error.message ?: "Sign in failed."
+                    }
+                }
+            }
+        }
+    }
+
+    private fun verifySavedSession() {
+        worker.execute {
+            try {
+                val response = requestJson("/api/auth/me", "GET", token = bearerToken)
+                role = response.optString("role", role)
+                preferences.edit().putString(KEY_ROLE, role).apply()
+                mainHandler.post { showWorkspace() }
+            } catch (error: Exception) {
+                mainHandler.post {
+                    if (error is UnauthorizedException) {
+                        clearAuthentication()
+                        showLogin("Your sign-in expired. Please sign in again.")
+                    } else {
+                        showLogin("Could not verify sign-in: ${error.message ?: "connection failed"}")
+                    }
+                }
+            }
+        }
+    }
+
+    private fun showWorkspace() {
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(10), dp(14), dp(10))
+            setBackgroundColor(COLOR_BACKGROUND)
+        }
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        header.addView(createBrand(32, 18), LinearLayout.LayoutParams(0, dp(44), 1f))
+        header.addView(actionButton("Server").apply {
+            setOnClickListener { showServerSettings() }
+        })
+        header.addView(actionButton("Sign out").apply {
+            setOnClickListener {
+                clearAuthentication()
+                showLogin()
+            }
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(42)).apply {
+            marginStart = dp(6)
+        })
+        root.addView(header, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            dp(48)
+        ))
+
+        val historyRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(4), 0, dp(8))
+        }
+        val spinner = Spinner(this)
+        sessionSpinner = spinner
+        historyRow.addView(spinner, LinearLayout.LayoutParams(0, dp(44), 1f))
+        val newSession = actionButton("+ New").apply {
+            setOnClickListener { createSession() }
+        }
+        newSessionButton = newSession
+        historyRow.addView(newSession, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(42)).apply {
+            marginStart = dp(8)
+        })
+        root.addView(historyRow, matchWidth())
+
+        val scroll = ScrollView(this).apply {
+            fillViewport = true
+            isVerticalScrollBarEnabled = true
+            background = rounded(COLOR_CHAT, COLOR_BORDER, 14)
+        }
+        val chatText = text("", 15, COLOR_TEXT).apply {
+            typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+            setLineSpacing(dp(3).toFloat(), 1f)
+            setTextIsSelectable(true)
+            setPadding(dp(16), dp(14), dp(16), dp(18))
+        }
+        conversationView = chatText
+        scroll.addView(chatText, matchWidth())
+        conversationScroll = scroll
+        root.addView(scroll, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            0,
+            1f
+        ).apply {
+            bottomMargin = dp(8)
+        })
+
+        val tools = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        tools.addView(actionButton("Copy Markdown").apply {
+            setOnClickListener { copyMarkdown() }
+        }, LinearLayout.LayoutParams(0, dp(40), 1f))
+        tools.addView(actionButton("Export .md").apply {
+            setOnClickListener { exportMarkdown() }
+        }, LinearLayout.LayoutParams(0, dp(40), 1f).apply {
+            marginStart = dp(8)
+        })
+        root.addView(tools, matchWidth())
+
+        val status = text(if (role.isBlank()) "Ready" else "Signed in · $role", 12, COLOR_MUTED).apply {
+            setPadding(dp(2), dp(6), dp(2), dp(4))
+        }
+        statusView = status
+        root.addView(status, matchWidth())
+
+        val composer = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.BOTTOM
+            setPadding(dp(10), dp(6), dp(6), dp(6))
+            background = rounded(COLOR_SURFACE, COLOR_BORDER, 22)
+        }
+        val input = EditText(this).apply {
+            hint = "Ask a DevOps / SRE question…"
+            setHintTextColor(COLOR_MUTED)
+            setTextColor(COLOR_TEXT)
+            textSize = 15f
+            minLines = 1
+            maxLines = 4
+            gravity = Gravity.TOP
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or
+                InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+            background = null
+            setPadding(dp(6), dp(8), dp(4), dp(8))
+        }
+        promptInput = input
+        composer.addView(input, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        val send = actionButton("Send", primary = true)
+        sendButton = send
+        composer.addView(send, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44)))
+        root.addView(composer, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply {
+            topMargin = dp(2)
+        })
+
+        setContentView(root)
+        populateSessionPicker()
+        renderMessages()
+        send.setOnClickListener { sendPrompt() }
+    }
+
+    private fun populateSessionPicker() {
+        val spinner = sessionSpinner ?: return
+        val adapter = ArrayAdapter(
+            this,
+            android.R.layout.simple_spinner_item,
+            sessions.map { it.title }
+        ).apply {
+            setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+        }
+        spinner.adapter = adapter
+        spinner.setSelection(activeSessionIndex.coerceIn(sessions.indices), false)
+        spinner.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+            override fun onNothingSelected(parent: android.widget.AdapterView<*>?) = Unit
+            override fun onItemSelected(
+                parent: android.widget.AdapterView<*>?,
+                view: View?,
+                position: Int,
+                id: Long
+            ) {
+                if (position != activeSessionIndex && position in sessions.indices) {
+                    activeSessionIndex = position
+                    persistSessions()
+                    renderMessages()
+                }
+            }
+        }
+    }
+
+    private fun createSession() {
+        sessions.add(0, ChatSession())
+        activeSessionIndex = 0
+        persistSessions()
+        showWorkspace()
+    }
+
+    private fun sendPrompt() {
+        if (busy) return
+        val prompt = promptInput?.text?.toString()?.trim().orEmpty()
+        if (prompt.isEmpty()) return
+
+        val session = sessions[activeSessionIndex]
+        if (session.messages.isEmpty() && session.title == "New Chat") {
+            session.title = prompt.lineSequence().first().take(60).ifBlank { "New Chat" }
+            populateSessionPicker()
+        }
+        val requestMessages = (session.messages + ChatMessage("user", prompt)).map {
+            ChatMessage(it.role, it.content)
+        }
+        session.messages.add(ChatMessage("user", prompt))
+        val assistantMessage = ChatMessage("assistant", "")
+        session.messages.add(assistantMessage)
+        promptInput?.setText("")
+        busy = true
+        sendButton?.isEnabled = false
+        sessionSpinner?.isEnabled = false
+        newSessionButton?.isEnabled = false
+        statusView?.text = "Streaming…"
+        persistSessions()
+        renderMessages()
+
+        val body = JSONObject()
+            .put("session_id", session.id)
+            .put("summary", session.summary)
+            .put("stream", true)
+            .put("max_tokens", 450)
+        val messagesJson = JSONArray()
+        requestMessages.forEach { message ->
+            messagesJson.put(JSONObject().put("role", message.role).put("content", message.content))
+        }
+        body.put("messages", messagesJson)
+
+        worker.execute {
+            val responseText = StringBuilder()
+            var updatedSummary: String? = null
+            var failure: String? = null
+            var unauthorized = false
+            try {
+                streamChat(body) { event ->
+                    if (event.has("error")) {
+                        throw IOException(event.optString("error", "The server returned an error."))
+                    }
+                    if (event.has("token")) {
+                        responseText.append(event.optString("token"))
+                        val currentText = responseText.toString()
+                        mainHandler.post {
+                            assistantMessage.content = currentText
+                            renderMessages()
+                        }
+                    }
+                    if (event.has("done")) {
+                        updatedSummary = event.optString("summary").takeIf { it.isNotBlank() }
+                    }
+                }
+            } catch (error: Exception) {
+                failure = error.message ?: "The request failed."
+                unauthorized = error is UnauthorizedException
+            }
+
+            mainHandler.post {
+                assistantMessage.content = responseText.toString()
+                if (failure != null) {
+                    assistantMessage.content += "\n\n**Error:** $failure"
+                    statusView?.text = failure
+                } else {
+                    statusView?.text = "Ready"
+                }
+                updatedSummary?.let { session.summary = it }
+                busy = false
+                sessionSpinner?.isEnabled = true
+                newSessionButton?.isEnabled = true
+                persistSessions()
+                if (unauthorized) {
+                    clearAuthentication()
+                    showLogin("Your sign-in expired. Please sign in again.")
+                    return@post
+                }
+                sendButton?.isEnabled = true
+                renderMessages()
+            }
+        }
+    }
+
+    private fun streamChat(body: JSONObject, onEvent: (JSONObject) -> Unit) {
+        val connection = openConnection(
+            path = "/api/chat",
+            method = "POST",
+            body = body,
+            token = bearerToken,
+            accept = "text/event-stream"
+        )
+        try {
+            val statusCode = connection.responseCode
+            if (statusCode !in 200..299) {
+                val errorBody = connection.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty()
+                if (statusCode == 401) throw UnauthorizedException("Your sign-in expired.")
+                throw IOException(errorMessage(errorBody, "Chat failed (HTTP $statusCode)."))
+            }
+            connection.inputStream.bufferedReader(Charsets.UTF_8).useLines { lines ->
+                lines.forEach { line ->
+                    val data = SseEventParser.dataFromLine(line) ?: return@forEach
+                    onEvent(JSONObject(data))
+                }
+            }
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private fun requestJson(
+        path: String,
+        method: String,
+        body: JSONObject? = null,
+        token: String? = null
+    ): JSONObject {
+        val connection = openConnection(path, method, body, token)
+        try {
+            val statusCode = connection.responseCode
+            val stream = if (statusCode in 200..299) connection.inputStream else connection.errorStream
+            val responseBody = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+            if (statusCode !in 200..299) {
+                if (statusCode == 401) throw UnauthorizedException(errorMessage(responseBody, "Sign in expired."))
+                throw IOException(errorMessage(responseBody, "Request failed (HTTP $statusCode)."))
+            }
+            return JSONObject(responseBody)
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private fun openConnection(
+        path: String,
+        method: String,
+        body: JSONObject? = null,
+        token: String? = null,
+        accept: String = "application/json"
+    ): HttpURLConnection {
+        val connection = URL("${serverUrl.trimEnd('/')}$path").openConnection() as HttpURLConnection
+        connection.requestMethod = method
+        connection.connectTimeout = 20_000
+        connection.readTimeout = 180_000
+        connection.setRequestProperty("Accept", accept)
+        if (body != null) {
+            connection.doOutput = true
+            connection.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+        }
+        if (!token.isNullOrBlank()) {
+            connection.setRequestProperty("Authorization", "Bearer $token")
+        }
+        if (body != null) {
+            connection.outputStream.bufferedWriter(Charsets.UTF_8).use { it.write(body.toString()) }
+        }
+        return connection
+    }
+
+    private fun errorMessage(body: String, fallback: String): String {
+        if (body.isBlank()) return fallback
+        return try {
+            val detail = JSONObject(body).opt("detail")
+            when (detail) {
+                is JSONObject -> detail.optString("message", fallback)
+                is String -> detail
+                else -> fallback
+            }
+        } catch (_: JSONException) {
+            body.take(300)
+        }
+    }
+
+    private fun renderMessages() {
+        val session = sessions.getOrNull(activeSessionIndex) ?: return
+        val display = if (session.messages.isEmpty()) {
+            "Ask a concise DevOps or SRE question to get started."
+        } else {
+            buildString {
+                session.messages.forEach { message ->
+                    append(if (message.role == "user") "## You\n" else "## OmniGPT\n")
+                    append(message.content)
+                    append("\n\n")
+                }
+            }.trim()
+        }
+        conversationView?.text = display
+        conversationScroll?.post { conversationScroll?.fullScroll(View.FOCUS_DOWN) }
+    }
+
+    private fun buildMarkdown(session: ChatSession): String = buildString {
+        append("# ${session.title}\n\n")
+        session.messages.forEach { message ->
+            append(if (message.role == "user") "## You\n\n" else "## OmniGPT\n\n")
+            append(message.content)
+            append("\n\n")
+        }
+    }.trim() + "\n"
+
+    private fun copyMarkdown() {
+        val markdown = buildMarkdown(sessions[activeSessionIndex])
+        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        clipboard.setPrimaryClip(ClipData.newPlainText("OmniGPT Markdown", markdown))
+        Toast.makeText(this, "Markdown copied", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun exportMarkdown() {
+        val session = sessions[activeSessionIndex]
+        pendingMarkdownExport = buildMarkdown(session)
+        val filename = session.title.replace(Regex("[^A-Za-z0-9._-]+"), "-").trim('-')
+            .ifBlank { "omnigpt-runbook" } + ".md"
+        val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "text/markdown"
+            putExtra(Intent.EXTRA_TITLE, filename)
+        }
+        startActivityForResult(intent, REQUEST_EXPORT)
+    }
+
+    @Deprecated("Use the document picker result for Markdown export.")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != REQUEST_EXPORT || resultCode != RESULT_OK) return
+        val uri = data?.data ?: return
+        try {
+            val markdown = pendingMarkdownExport ?: return
+            contentResolver.openOutputStream(uri)?.bufferedWriter(Charsets.UTF_8)?.use {
+                it.write(markdown)
+            } ?: throw IOException("Could not open the selected document.")
+            Toast.makeText(this, "Markdown exported", Toast.LENGTH_SHORT).show()
+        } catch (error: IOException) {
+            Toast.makeText(this, error.message ?: "Markdown export failed.", Toast.LENGTH_LONG).show()
+        } finally {
+            pendingMarkdownExport = null
+        }
+    }
+
+    private fun showServerSettings() {
+        val input = editField("Server URL", false).apply {
+            setText(serverUrl)
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Server URL")
+            .setView(input)
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Save") { _, _ ->
+                val newUrl = input.text.toString().trim().trimEnd('/')
+                if (!validServerUrl(newUrl)) {
+                    Toast.makeText(this, "Enter a valid http:// or https:// URL.", Toast.LENGTH_LONG).show()
+                } else if (newUrl != serverUrl) {
+                    serverUrl = newUrl
+                    preferences.edit().putString(KEY_SERVER, serverUrl).apply()
+                    clearAuthentication()
+                    showLogin("Server changed. Please sign in again.")
+                }
+            }
+            .show()
+    }
+
+    private fun validServerUrl(value: String): Boolean {
+        val uri = Uri.parse(value)
+        return (uri.scheme == "http" || uri.scheme == "https") && !uri.host.isNullOrBlank()
+    }
+
+    private fun clearAuthentication() {
+        bearerToken = ""
+        role = ""
+        preferences.edit().remove(KEY_TOKEN).remove(KEY_ROLE).apply()
+    }
+
+    private fun loadSessions() {
+        val stored = preferences.getString(KEY_SESSIONS, null)
+        if (stored != null) {
+            try {
+                val array = JSONArray(stored)
+                for (index in 0 until array.length()) {
+                    val item = array.getJSONObject(index)
+                    val messages = mutableListOf<ChatMessage>()
+                    val storedMessages = item.optJSONArray("messages") ?: JSONArray()
+                    for (messageIndex in 0 until storedMessages.length()) {
+                        val message = storedMessages.getJSONObject(messageIndex)
+                        val messageRole = message.optString("role")
+                        if (messageRole == "user" || messageRole == "assistant") {
+                            messages.add(ChatMessage(messageRole, message.optString("content")))
+                        }
+                    }
+                    sessions.add(
+                        ChatSession(
+                            id = item.optString("id").ifBlank { UUID.randomUUID().toString() },
+                            title = item.optString("title").ifBlank { "New Chat" },
+                            messages = messages,
+                            summary = item.optString("summary")
+                        )
+                    )
+                }
+            } catch (_: JSONException) {
+                sessions.clear()
+            }
+        }
+        if (sessions.isEmpty()) sessions.add(ChatSession())
+        val storedActiveId = preferences.getString(KEY_ACTIVE_SESSION, null)
+        activeSessionIndex = sessions.indexOfFirst { it.id == storedActiveId }.takeIf { it >= 0 } ?: 0
+    }
+
+    private fun persistSessions() {
+        val array = JSONArray()
+        sessions.forEach { session ->
+            val messages = JSONArray()
+            session.messages.forEach { message ->
+                messages.put(JSONObject().put("role", message.role).put("content", message.content))
+            }
+            array.put(
+                JSONObject()
+                    .put("id", session.id)
+                    .put("title", session.title)
+                    .put("summary", session.summary)
+                    .put("messages", messages)
+            )
+        }
+        preferences.edit()
+            .putString(KEY_SESSIONS, array.toString())
+            .putString(KEY_ACTIVE_SESSION, sessions.getOrNull(activeSessionIndex)?.id)
+            .apply()
+    }
+
+    private fun createBrand(sizeDp: Int, titleSizeSp: Int): LinearLayout =
+        LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            val logo = ImageView(this@MainActivity).apply {
+                setImageResource(R.drawable.logo_north_star)
+                contentDescription = "OmniGPT North Pole Star"
+                scaleType = ImageView.ScaleType.FIT_CENTER
+            }
+            addView(logo, LinearLayout.LayoutParams(dp(sizeDp), dp(sizeDp)))
+            addView(text("OmniGPT", titleSizeSp, COLOR_TEXT, bold = true), LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                marginStart = dp(10)
+            })
+        }
+
+    private fun text(
+        value: String,
+        sizeSp: Int,
+        color: Int,
+        bold: Boolean = false
+    ): TextView = TextView(this).apply {
+        text = value
+        textSize = sizeSp.toFloat()
+        setTextColor(color)
+        if (bold) setTypeface(typeface, Typeface.BOLD)
+    }
+
+    private fun editField(hintText: String, password: Boolean): EditText =
+        EditText(this).apply {
+            hint = hintText
+            setHintTextColor(COLOR_MUTED)
+            setTextColor(COLOR_TEXT)
+            textSize = 15f
+            singleLine = !password
+            if (password) {
+                inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            }
+            background = rounded(COLOR_INPUT, COLOR_BORDER, 10)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+        }
+
+    private fun actionButton(label: String, primary: Boolean = false): Button =
+        Button(this).apply {
+            text = label
+            isAllCaps = false
+            textSize = 13f
+            setTextColor(if (primary) Color.rgb(7, 15, 28) else COLOR_TEXT)
+            backgroundTintList = ColorStateList.valueOf(
+                if (primary) COLOR_PRIMARY else COLOR_BUTTON
+            )
+            minHeight = dp(40)
+            minimumHeight = dp(40)
+            setPadding(dp(12), 0, dp(12), 0)
+        }
+
+    private fun rounded(fill: Int, stroke: Int, radiusDp: Int): GradientDrawable =
+        GradientDrawable().apply {
+            setColor(fill)
+            setCornerRadius(dp(radiusDp).toFloat())
+            setStroke(dp(1), stroke)
+        }
+
+    private fun matchWidth() = LinearLayout.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT,
+        ViewGroup.LayoutParams.WRAP_CONTENT
+    )
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+    override fun onDestroy() {
+        worker.shutdownNow()
+        super.onDestroy()
+    }
+
+    private class UnauthorizedException(message: String) : IOException(message)
+
+    companion object {
+        private const val DEFAULT_SERVER = "https://omnigpt-flqo.onrender.com"
+        private const val KEY_SERVER = "server_url"
+        private const val KEY_TOKEN = "access_token"
+        private const val KEY_ROLE = "role"
+        private const val KEY_SESSIONS = "chat_sessions"
+        private const val KEY_ACTIVE_SESSION = "active_session_id"
+        private const val REQUEST_EXPORT = 101
+        private val COLOR_BACKGROUND = Color.rgb(7, 10, 19)
+        private val COLOR_SURFACE = Color.rgb(16, 21, 34)
+        private val COLOR_CHAT = Color.rgb(10, 14, 24)
+        private val COLOR_INPUT = Color.rgb(15, 21, 37)
+        private val COLOR_BUTTON = Color.rgb(31, 40, 59)
+        private val COLOR_BORDER = Color.rgb(54, 68, 96)
+        private val COLOR_TEXT = Color.rgb(239, 244, 255)
+        private val COLOR_MUTED = Color.rgb(157, 171, 198)
+        private val COLOR_PRIMARY = Color.rgb(137, 200, 255)
+        private val COLOR_ERROR = Color.rgb(255, 151, 137)
+    }
+}
