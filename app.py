@@ -63,6 +63,12 @@ USAGE_STATS: dict[str, Any] = {
 
 app = FastAPI(title="OmniGPT", version="2.0.0")
 
+
+@app.get("/health")
+async def health():
+    return {"status": "ok"}
+
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -456,15 +462,6 @@ async def serve_index():
     if INDEX_FILE.exists():
         return FileResponse(str(INDEX_FILE))
     return JSONResponse({"status": "ok", "service": "OmniGPT"})
-
-
-@app.get("/health")
-async def health():
-    return {
-        "status": "ok",
-        "model": LOCKED_MODEL,
-        "has_api_key": bool(LOCKED_API_KEY),
-    }
 
 
 @app.post("/api/auth/login")
