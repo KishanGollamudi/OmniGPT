@@ -86,7 +86,10 @@
     }
 
     html, body {
-      height: 100%;
+      width: 100%;
+      height: 100vh;
+      height: 100dvh;
+      overflow: hidden;
       background: var(--bg-base);
       color: var(--text-primary);
       font-family: var(--font-sans);
@@ -140,8 +143,13 @@
 
     .app-shell {
       display: grid;
+      grid-template-columns: minmax(0, 1fr);
       grid-template-rows: auto minmax(0, 1fr) auto;
+      width: 100%;
+      height: 100vh;
       height: 100dvh;
+      min-height: 0;
+      overflow: hidden;
       max-width: 1280px;
       margin: 0 auto;
       padding: 0 42px;
@@ -156,6 +164,7 @@
       padding: 22px 0;
       border-bottom: 1px solid rgba(198, 211, 255, .08);
       flex-wrap: wrap;
+      min-width: 0;
     }
 
     .brand {
@@ -193,27 +202,10 @@
       color: var(--text-muted);
     }
 
-    .telemetry {
+    .header-toggles {
       display: flex;
       align-items: center;
-      gap: 10px;
-      flex-wrap: wrap;
-    }
-
-    .session-controls, .action-row {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-    }
-
-    .session-select {
-      max-width: 180px;
-      font: 11px var(--font-mono);
-      color: var(--text-primary);
-      background: var(--bg-surface);
-      border: 1px solid var(--border-subtle);
-      border-radius: 999px;
-      padding: 8px 10px;
+      gap: 8px;
     }
 
     .theme-select, .field {
@@ -238,25 +230,83 @@
       background-repeat: no-repeat;
     }
 
-    .login-gate {
-      min-height: 100dvh;
+    #loginGate {
+      position: relative;
+      isolation: isolate;
+      width: 100%;
+      height: 100vh;
+      height: 100dvh;
+      min-height: 0;
+      overflow: hidden;
       display: grid;
       place-items: center;
-      padding: 20px;
-      background: var(--bg-base);
+      padding: 24px;
+      background:
+        radial-gradient(ellipse at 50% 30%, rgba(32, 63, 117, .42), transparent 58%),
+        linear-gradient(135deg, #070a13, #0b1020 52%, #080914);
+    }
+    .login-canvas {
+      position: absolute;
+      z-index: 0;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+    }
+    .login-content {
+      position: relative;
+      z-index: 1;
+      display: grid;
+      gap: 18px;
+      width: min(100%, 440px);
+      max-height: 100%;
+    }
+    .login-welcome {
+      color: #e4ecff;
+      font-size: clamp(17px, 2.4vw, 22px);
+      font-weight: 600;
+      line-height: 1.45;
+      text-align: center;
+      text-shadow: 0 2px 20px rgba(89, 150, 255, .35);
     }
     .login-card {
-      width: min(100%, 390px);
-      padding: 28px;
-      border: 1px solid var(--border-subtle);
-      border-radius: 16px;
-      background: var(--bg-surface);
+      width: 100%;
+      padding: clamp(22px, 5vw, 30px);
+      border: 1px solid rgba(164, 196, 255, .26);
+      border-radius: 18px;
+      background: rgba(7, 11, 22, .86);
+      box-shadow: 0 24px 80px rgba(0, 0, 0, .48), 0 0 36px rgba(54, 108, 205, .14);
+      backdrop-filter: blur(18px);
     }
     .login-card h1 { font: 700 20px var(--font-mono); color: var(--accent-gold); margin-bottom: 8px; }
     .login-card p { color: var(--text-secondary); font-size: 13px; margin-bottom: 18px; }
     .login-card label, .admin-drawer label { display: block; font: 12px var(--font-mono); color: var(--text-secondary); margin: 12px 0 6px; }
     .login-card .field, .admin-drawer .field { width: 100%; }
+    .login-card .field {
+      padding: 11px 12px;
+      border-color: rgba(170, 197, 255, .2);
+      border-radius: 9px;
+      background: rgba(15, 21, 37, .92);
+      color: #f3f5ff;
+    }
+    .login-card .field:focus {
+      outline: 2px solid rgba(118, 170, 255, .55);
+      outline-offset: 1px;
+      border-color: transparent;
+    }
+    .login-card .btn-primary { min-height: 42px; margin-top: 4px; }
     .login-error { min-height: 18px; margin: 10px 0; color: #ff9a85; font-size: 12px; }
+    @media (max-height: 560px) {
+      #loginGate { padding: 12px; }
+      .login-content { gap: 8px; }
+      .login-welcome { font-size: 15px; line-height: 1.3; }
+      .login-card { padding: 14px 20px; }
+      .login-card p { margin-bottom: 8px; }
+      .login-card label { margin: 8px 0 4px; }
+      .login-card .field { padding: 8px 10px; }
+      .login-error { min-height: 14px; margin: 6px 0; }
+      .login-card .btn-primary { min-height: 36px; margin-top: 0; }
+    }
     .hidden { display: none !important; }
     .admin-backdrop {
       position: fixed; inset: 0; z-index: 5; background: rgba(0,0,0,.55);
@@ -346,9 +396,192 @@
       color: #f6b296;
     }
 
+    .panel-toggle {
+      padding: 8px 11px;
+      font-size: 10px;
+    }
+
+    .side-panel {
+      position: fixed;
+      z-index: 4;
+      top: 82px;
+      bottom: 12px;
+      width: min(340px, calc(100vw - 24px));
+      overflow-y: auto;
+      padding: 16px;
+      border: 1px solid var(--border-strong);
+      border-radius: 18px;
+      background: var(--bg-surface);
+      box-shadow: 0 20px 70px rgba(0, 0, 0, .48), 0 0 30px rgba(95, 162, 255, .1);
+      backdrop-filter: blur(20px);
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+      transition: transform .22s ease, opacity .18s ease, visibility .22s ease;
+      overscroll-behavior: contain;
+      scrollbar-width: thin;
+    }
+
+    .history-panel {
+      left: 16px;
+      transform: translateX(-8px);
+    }
+
+    .playbook-panel {
+      right: 16px;
+      transform: translateX(8px);
+    }
+
+    .side-panel.is-open {
+      opacity: 1;
+      visibility: visible;
+      pointer-events: auto;
+      transform: translateX(0);
+    }
+
+    .panel-head {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 14px;
+    }
+
+    .panel-head h2 {
+      font-size: 14px;
+      font-weight: 600;
+    }
+
+    .panel-head p {
+      margin-top: 4px;
+      color: var(--text-muted);
+      font: 10px var(--font-mono);
+    }
+
+    .history-new-chat {
+      width: 100%;
+      margin-bottom: 12px;
+      text-align: left;
+    }
+
+    .session-list {
+      display: grid;
+      gap: 6px;
+      max-height: min(48vh, 480px);
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      padding-right: 2px;
+    }
+
+    .session-item {
+      width: 100%;
+      overflow: hidden;
+      padding: 10px 12px;
+      border: 1px solid var(--border-subtle);
+      border-radius: 11px;
+      background: transparent;
+      color: var(--text-secondary);
+      font: 11px var(--font-mono);
+      text-align: left;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      cursor: pointer;
+    }
+
+    .session-item:hover,
+    .session-item.is-active {
+      border-color: var(--border-strong);
+      background: var(--bg-elevated);
+      color: var(--text-primary);
+    }
+
+    .history-actions,
+    .panel-controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .history-actions {
+      margin-top: 12px;
+    }
+
+    .panel-controls {
+      display: grid;
+      gap: 10px;
+      margin-bottom: 18px;
+      padding-bottom: 16px;
+      border-bottom: 1px solid var(--border-subtle);
+    }
+
+    .panel-controls .theme-select {
+      width: 100%;
+    }
+
+    .panel-controls .btn {
+      flex: 1;
+    }
+
+    .playbook-panel-head {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 14px;
+    }
+
+    .playbook-panel-head h2 {
+      font-size: 14px;
+      font-weight: 600;
+    }
+
+    .playbook-panel-head p {
+      margin-top: 4px;
+      color: var(--text-muted);
+      font: 10px var(--font-mono);
+    }
+
+    .playbook-actions {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+    }
+
+    .playbook-panel .action-btn {
+      min-height: 42px;
+      padding: 8px 10px;
+      border-radius: 12px;
+      font-size: 10px;
+    }
+
+    .playbook-panel .trim-toggle {
+      margin-top: 14px;
+      padding: 10px 4px 2px;
+    }
+
+    .playbook-panel .trim-toggle,
+    .panel-controls label {
+      color: var(--text-secondary);
+      font: 11px var(--font-mono);
+    }
+
+    .playbook-panel .trim-toggle input {
+      margin-right: 6px;
+    }
+
+    .side-panel button:focus-visible,
+    .panel-toggle:focus-visible {
+      outline: 2px solid var(--accent-gold);
+      outline-offset: 2px;
+    }
+
     /* Chat Stream */
     .chat-viewport {
+      min-width: 0;
+      min-height: 0;
+      overflow-x: hidden;
       overflow-y: auto;
+      overscroll-behavior: contain;
       padding: 24px 2px 20px;
       display: flex;
       flex-direction: column;
@@ -361,12 +594,14 @@
       flex-direction: column;
       gap: 16px;
       width: 100%;
+      min-width: 0;
     }
 
     .empty-state {
       margin: auto;
       max-width: 800px;
       width: 100%;
+      min-width: 0;
       padding: 8px 20px 20px;
       text-align: center;
       background: transparent;
@@ -398,8 +633,8 @@
     }
     .orb-stage {
       width: min(390px, 68vw);
-      height: min(300px, 40vh);
-      min-height: 210px;
+      height: clamp(140px, 34vh, 300px);
+      min-height: 0;
       position: relative;
       display: grid;
       place-items: center;
@@ -470,27 +705,6 @@
     .prompt-chip:hover {
       border-color: var(--border-strong);
       background: var(--bg-elevated);
-    }
-
-    .action-row {
-      width: 100%;
-      justify-content: center;
-      margin-bottom: 8px;
-      flex-wrap: wrap;
-    }
-
-    .action-btn {
-      padding: 6px 9px;
-      font-size: 10px;
-    }
-
-    .mode-pill {
-      flex: 0 0 auto;
-      padding: 6px 9px;
-      font-size: 10px;
-      white-space: nowrap;
-      color: var(--accent-gold);
-      border-color: var(--border-strong);
     }
 
     .reply-actions, .thread-actions {
@@ -650,8 +864,9 @@
     /* Composer */
     .composer-wrap {
       width: min(100%, 790px);
+      min-width: 0;
       justify-self: center;
-      padding: 10px 0 25px;
+      padding: 8px 0 max(12px, env(safe-area-inset-bottom, 0px));
       border-top: 0;
       background: transparent;
     }
@@ -676,6 +891,7 @@
 
     textarea#promptInput {
       flex: 1;
+      min-width: 0;
       resize: none;
       border: none;
       outline: none;
@@ -684,7 +900,8 @@
       font-family: var(--font-mono);
       font-size: 13.5px;
       line-height: 1.5;
-      max-height: 220px;
+      max-height: min(220px, 30vh);
+      max-height: min(220px, 30dvh);
       min-height: 24px;
       padding: 4px 0;
     }
@@ -694,59 +911,95 @@
     }
 
     .composer-hint {
+      min-width: 0;
       margin-top: 7px;
       display: flex;
-      justify-content: center;
-      gap: 14px;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 8px 14px;
       font-family: var(--font-mono);
       font-size: 10px;
       color: var(--text-muted);
       padding: 9px 12px 0;
     }
 
+    .composer-hint-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+
+    .token-telemetry {
+      display: flex;
+      align-items: flex-end;
+      justify-content: flex-end;
+      gap: 10px;
+      margin-left: auto;
+      text-align: right;
+      white-space: nowrap;
+    }
+
     @media (max-width: 640px) {
       .app-shell {
-        padding: 0 16px;
+        padding: 0 12px;
       }
       .topbar { padding: 15px 0; gap: 8px; }
+      .session-controls { max-width: 100%; flex-wrap: wrap; }
       .brand { gap: 8px; }
       .brand-title { font-size: 13px; }
-      .telemetry { gap: 6px; justify-content: flex-end; }
-      .theme-select { min-width: 118px; max-width: 140px; padding-left: 10px; font-size: 10px; }
-      .session-select { max-width: 112px; padding: 7px 8px; font-size: 10px; }
-      .telemetry .pill, #logoutBtn { display: none; }
+      .theme-select { min-width: 0; max-width: 100%; padding-left: 10px; font-size: 10px; }
       #newChatBtn, #adminBtn { padding: 8px 11px; font-size: 10px; }
       .msg-row {
         max-width: 95%;
       }
-      .orb-stage { height: min(250px, 34vh); min-height: 175px; }
+      .orb-stage { height: clamp(115px, 30vh, 225px); width: min(390px, 78vw); }
       .empty-state { padding: 0 4px 12px; }
       .empty-state h1 { font-size: 30px; }
       .quick-prompts { grid-template-columns: 1fr; gap: 7px; }
       .prompt-chip { padding: 10px 12px; }
-      .composer-wrap { padding-bottom: 17px; }
+      .composer-wrap { padding-bottom: max(10px, env(safe-area-inset-bottom, 0px)); }
       .composer { border-radius: 20px; padding: 9px 10px 9px 15px; }
-      .action-row { justify-content: flex-start; flex-wrap: nowrap; overflow-x: auto; }
-      .action-btn { flex: 0 0 auto; }
       .composer-hint {
         flex-direction: column;
+        align-items: stretch;
         gap: 2px;
       }
+      .composer-hint-left { flex-wrap: wrap; }
+      .token-telemetry { align-self: flex-end; }
+      .playbook-panel { max-height: calc(100dvh - 20px); }
+    }
+
+    @media (max-height: 650px) {
+      .topbar { padding-top: 6px; padding-bottom: 6px; gap: 4px; }
+      .theme-select { padding-top: 6px; padding-bottom: 6px; }
+      .chat-viewport { padding-top: 6px; padding-bottom: 6px; }
+      .orb-stage { height: clamp(105px, 25vh, 180px); }
+      .language-tag { margin-bottom: 10px; }
+      .empty-state p { margin-bottom: 12px; }
+      .composer-wrap { padding-top: 4px; }
+      .composer { padding-top: 7px; padding-bottom: 7px; }
+      textarea#promptInput { max-height: min(120px, 24vh); max-height: min(120px, 24dvh); }
+      .composer-hint { margin-top: 3px; padding-top: 4px; }
     }
   </style>
 </head>
 <body>
-  <section id="loginGate" class="login-gate">
-    <form id="loginForm" class="login-card">
-      <h1>&gt;_ OmniGPT</h1>
-      <p>Sign in to open the DevOps &amp; SRE console.</p>
-      <label for="loginUsername">Username</label>
-      <input id="loginUsername" class="field" autocomplete="username" />
-      <label for="loginPassword">Password or user access key</label>
-      <input id="loginPassword" class="field" type="password" autocomplete="current-password" required />
-      <div id="loginError" class="login-error" role="alert"></div>
-      <button class="btn btn-primary" type="submit">Sign in</button>
-    </form>
+  <section id="loginGate">
+    <canvas id="loginCanvas" class="login-canvas" aria-hidden="true"></canvas>
+    <div class="login-content">
+      <p class="login-welcome">Welcome !!!, Mr Kishan Gollamudi -- Please Sign in the below to access Omni GPT</p>
+      <form id="loginForm" class="login-card">
+        <h1>&gt;_ OmniGPT</h1>
+        <p>Sign in to open the DevOps &amp; SRE console.</p>
+        <label for="loginUsername">Username</label>
+        <input id="loginUsername" class="field" autocomplete="username" />
+        <label for="loginPassword">Password or user access key</label>
+        <input id="loginPassword" class="field" type="password" autocomplete="current-password" required />
+        <div id="loginError" class="login-error" role="alert"></div>
+        <button class="btn btn-primary" type="submit">Sign in</button>
+      </form>
+    </div>
   </section>
 
   <div id="appShell" class="app-shell hidden">
@@ -759,7 +1012,38 @@
         </div>
       </div>
 
-      <div class="telemetry">
+      <div class="header-toggles">
+        <button id="historyToggleBtn" class="btn panel-toggle" type="button" aria-expanded="false" aria-controls="historyPanel">History</button>
+        <button id="playbookToggleBtn" class="btn panel-toggle" type="button" aria-expanded="false" aria-controls="playbookPanel">Controls &amp; playbooks</button>
+      </div>
+    </header>
+
+    <aside id="historyPanel" class="side-panel history-panel" aria-label="Chat history" aria-hidden="true">
+      <div class="panel-head">
+        <div>
+          <h2>Chat history</h2>
+          <p>Threads and past chats</p>
+        </div>
+        <button id="historyCloseBtn" class="btn" type="button" aria-label="Close chat history">Close</button>
+      </div>
+      <button id="newChatBtn" class="btn history-new-chat" type="button">+ New Chat</button>
+      <div id="sessionList" class="session-list" aria-label="Chat sessions"></div>
+      <div class="history-actions">
+        <button id="renameSessionBtn" class="btn" type="button">Rename</button>
+        <button id="deleteSessionBtn" class="btn" type="button">Delete</button>
+      </div>
+    </aside>
+
+    <aside id="playbookPanel" class="side-panel playbook-panel" aria-label="Controls, playbooks and log tools" aria-hidden="true">
+      <div class="playbook-panel-head">
+        <div>
+          <h2>Controls &amp; playbooks</h2>
+          <p>Appearance, account and DevOps workflows</p>
+        </div>
+        <button id="playbookCloseBtn" class="btn" type="button" aria-label="Close playbooks panel">Close</button>
+      </div>
+      <div class="panel-controls">
+        <label for="themeSelect">Theme</label>
         <select id="themeSelect" class="theme-select" aria-label="Theme">
           <option value="obsidian">Obsidian Holo Core</option>
           <option value="kimbie">Kimbie Dark</option>
@@ -772,18 +1056,20 @@
           <option value="matrix">Matrix</option>
           <option value="paper">Paper Light</option>
         </select>
-        <span id="roleBadge" class="sr-only"></span>
-        <button id="adminBtn" class="btn hidden" type="button">Admin</button>
-        <button id="logoutBtn" class="btn" type="button">Sign out</button>
-        <div class="session-controls" aria-label="Chat sessions">
-          <select id="sessionSelect" class="session-select" aria-label="Current chat session"></select>
-          <button id="createSessionBtn" class="btn" type="button" title="Create session" aria-label="Create session">+</button>
-          <button id="renameSessionBtn" class="btn" type="button">Rename</button>
-          <button id="deleteSessionBtn" class="btn" type="button">Delete</button>
+        <div class="history-actions">
+          <span id="roleBadge" class="sr-only"></span>
+          <button id="adminBtn" class="btn hidden" type="button">Admin</button>
+          <button id="logoutBtn" class="btn" type="button">Sign out</button>
         </div>
-        <button id="newChatBtn" class="btn" type="button">New Chat</button>
       </div>
-    </header>
+      <div class="playbook-actions" aria-label="DevOps quick actions">
+        <button class="btn action-btn" type="button" data-command="/k8s-debug">K8s debug</button>
+        <button class="btn action-btn" type="button" data-command="/tf-plan">Terraform plan</button>
+        <button class="btn action-btn" type="button" data-command="/docker-slim">Docker slim</button>
+        <button class="btn action-btn" type="button" data-command="/log-triage">Log triage</button>
+      </div>
+      <label class="trim-toggle"><input id="trimLogsToggle" type="checkbox" /> Trim Logs before sending</label>
+    </aside>
 
     <main id="chatViewport" class="chat-viewport">
       <div id="emptyState" class="empty-state">
@@ -811,13 +1097,6 @@
     </main>
 
     <footer class="composer-wrap">
-      <div class="action-row" aria-label="DevOps quick actions">
-        <button class="btn action-btn" type="button" data-command="/k8s-debug">K8s debug</button>
-        <button class="btn action-btn" type="button" data-command="/tf-plan">Terraform plan</button>
-        <button class="btn action-btn" type="button" data-command="/docker-slim">Docker slim</button>
-        <button class="btn action-btn" type="button" data-command="/log-triage">Log triage</button>
-        <label class="trim-toggle"><input id="trimLogsToggle" type="checkbox" /> Trim Logs</label>
-      </div>
       <form id="chatForm" class="composer">
         <textarea
           id="promptInput"
@@ -825,19 +1104,22 @@
           placeholder="Paste terminal output or ask a DevOps / SRE question..."
           required
         ></textarea>
-        <button id="detailModeBtn" class="btn mode-pill" type="button" aria-pressed="false" title="Switch to Detailed mode">Concise</button>
         <button id="stopBtn" class="btn btn-stop" type="button" style="display: none;">Stop</button>
         <button id="sendBtn" class="btn btn-primary" type="submit">Send</button>
       </form>
       <div class="composer-hint">
-        <span id="tokenBadge">Tokens saved: ~0</span>
-        <span id="summaryStatus">Window: Last 4 msgs</span>
-        <div class="thread-actions">
-          <button id="copyThreadBtn" class="btn markdown-btn" type="button" disabled>Copy MD</button>
-          <button id="exportThreadBtn" class="btn markdown-btn" type="button" disabled>Export .md</button>
+        <div class="composer-hint-left">
+          <div class="thread-actions">
+            <button id="copyThreadBtn" class="btn markdown-btn" type="button" disabled>Copy MD</button>
+            <button id="exportThreadBtn" class="btn markdown-btn" type="button" disabled>Export .md</button>
+          </div>
+          <span id="exportStatus" role="status" aria-live="polite"></span>
+          <span>Enter to send · Shift+Enter for new line</span>
         </div>
-        <span id="exportStatus" role="status" aria-live="polite"></span>
-        <span>Enter to send · Shift+Enter for new line</span>
+        <div class="token-telemetry" aria-label="Session token usage">
+          <span id="tokenBadge">Tokens: 0 used · ~0 saved</span>
+          <span id="summaryStatus" title="No rolling summary yet.">Window: Last 4 msgs</span>
+        </div>
       </div>
     </footer>
   </div>
@@ -888,7 +1170,6 @@
     let rollingSummary = activeSession.rollingSummary;
     let sessionTokensUsed = Number(activeSession.tokensUsed) || 0;
     let totalTokensSaved = Number(activeSession.tokensSaved) || 0;
-    let detailedMode = false;
     let activeController = null;
     let pendingNewSession = false;
     let authToken = localStorage.getItem(STORAGE_KEYS.token) || "";
@@ -903,10 +1184,14 @@
     const input = document.getElementById("promptInput");
     const sendBtn = document.getElementById("sendBtn");
     const stopBtn = document.getElementById("stopBtn");
-    const detailModeBtn = document.getElementById("detailModeBtn");
     const newChatBtn = document.getElementById("newChatBtn");
-    const sessionSelect = document.getElementById("sessionSelect");
-    const createSessionBtn = document.getElementById("createSessionBtn");
+    const historyToggleBtn = document.getElementById("historyToggleBtn");
+    const historyCloseBtn = document.getElementById("historyCloseBtn");
+    const historyPanel = document.getElementById("historyPanel");
+    const playbookToggleBtn = document.getElementById("playbookToggleBtn");
+    const playbookCloseBtn = document.getElementById("playbookCloseBtn");
+    const playbookPanel = document.getElementById("playbookPanel");
+    const sessionList = document.getElementById("sessionList");
     const renameSessionBtn = document.getElementById("renameSessionBtn");
     const deleteSessionBtn = document.getElementById("deleteSessionBtn");
     const trimLogsToggle = document.getElementById("trimLogsToggle");
@@ -930,6 +1215,157 @@
     const exportStatus = document.getElementById("exportStatus");
     const copyThreadBtn = document.getElementById("copyThreadBtn");
     const exportThreadBtn = document.getElementById("exportThreadBtn");
+    const loginCanvas = document.getElementById("loginCanvas");
+    const loginContext = loginCanvas.getContext("2d");
+    let loginWidth = 0;
+    let loginHeight = 0;
+    let loginPixelRatio = 1;
+    const loginPointer = { x: 0, y: 0, targetX: 0, targetY: 0 };
+    const loginParticles = Array.from({ length: 96 }, () => ({
+      x: Math.random(),
+      y: Math.random(),
+      depth: Math.random(),
+      phase: Math.random() * Math.PI * 2,
+      size: 0.5 + Math.random() * 1.5
+    }));
+
+    function resizeLoginCanvas() {
+      const bounds = loginGate.getBoundingClientRect();
+      loginPixelRatio = Math.min(window.devicePixelRatio || 1, 1.6);
+      loginWidth = bounds.width;
+      loginHeight = bounds.height;
+      loginCanvas.width = Math.round(loginWidth * loginPixelRatio);
+      loginCanvas.height = Math.round(loginHeight * loginPixelRatio);
+      loginContext.setTransform(loginPixelRatio, 0, 0, loginPixelRatio, 0, 0);
+    }
+
+    function drawLoginBackground(timestamp) {
+      requestAnimationFrame(drawLoginBackground);
+      if (document.hidden || loginGate.classList.contains("hidden") || !loginWidth || !loginHeight) return;
+
+      const time = timestamp * 0.00022;
+      loginPointer.x += (loginPointer.targetX - loginPointer.x) * 0.045;
+      loginPointer.y += (loginPointer.targetY - loginPointer.y) * 0.045;
+      const ctx = loginContext;
+      ctx.clearRect(0, 0, loginWidth, loginHeight);
+
+      const rotateX = loginPointer.y * 0.075;
+      const rotateY = loginPointer.x * 0.09;
+      const project = (x, y, z) => {
+        const turnedX = x * Math.cos(rotateY) + z * Math.sin(rotateY);
+        const turnedZ = z * Math.cos(rotateY) - x * Math.sin(rotateY);
+        const turnedY = y * Math.cos(rotateX) - turnedZ * Math.sin(rotateX);
+        const depth = y * Math.sin(rotateX) + turnedZ * Math.cos(rotateX);
+        const scale = 920 / (920 - depth);
+        return {
+          x: loginWidth / 2 + turnedX * scale + loginPointer.x * 10,
+          y: loginHeight / 2 + turnedY * scale + loginPointer.y * 8,
+          scale
+        };
+      };
+
+      const colors = ["#4edbff", "#806dff", "#c06cff", "#4b9dff"];
+      const steps = 84;
+      ctx.save();
+      ctx.globalCompositeOperation = "screen";
+      for (let layer = 0; layer < colors.length; layer++) {
+        const phase = layer * 1.65;
+        const edgeA = [];
+        const edgeB = [];
+        const ribbonPoint = (progress, across) => {
+          const x = (progress - 0.5) * loginWidth * 1.55;
+          const wave = Math.sin(progress * 7.5 + time + phase) * loginHeight * 0.105
+            + Math.sin(progress * 3.8 - time * 0.8 + phase) * loginHeight * 0.045;
+          const centerY = (layer - 1.5) * loginHeight * 0.235 + wave;
+          const thickness = loginHeight * (0.075 + 0.025 * Math.sin(progress * 5 + phase));
+          const ridge = Math.sin(progress * 8.5 - time * 1.2 + phase) * 88
+            + Math.cos(progress * 3.4 + time + phase) * 42;
+          return project(x, centerY + across * thickness, ridge + (1 - Math.abs(across)) * 24);
+        };
+
+        for (let step = 0; step <= steps; step++) {
+          const progress = step / steps;
+          edgeA.push(ribbonPoint(progress, -1));
+          edgeB.push(ribbonPoint(progress, 1));
+        }
+
+        ctx.globalAlpha = 0.7;
+        const gradient = ctx.createLinearGradient(0, loginHeight * 0.2, loginWidth, loginHeight * 0.8);
+        gradient.addColorStop(0, `${colors[layer]}08`);
+        gradient.addColorStop(0.5, `${colors[layer]}30`);
+        gradient.addColorStop(1, `${colors[layer]}0a`);
+        ctx.beginPath();
+        edgeA.forEach((point, index) => {
+          if (!index) ctx.moveTo(point.x, point.y);
+          else ctx.lineTo(point.x, point.y);
+        });
+        for (let index = edgeB.length - 1; index >= 0; index--) {
+          ctx.lineTo(edgeB[index].x, edgeB[index].y);
+        }
+        ctx.closePath();
+        ctx.fillStyle = gradient;
+        ctx.fill();
+
+        for (const across of [-1, -0.5, 0, 0.5, 1]) {
+          ctx.beginPath();
+          for (let step = 0; step <= steps; step++) {
+            const point = ribbonPoint(step / steps, across);
+            if (!step) ctx.moveTo(point.x, point.y);
+            else ctx.lineTo(point.x, point.y);
+          }
+          ctx.strokeStyle = colors[layer];
+          ctx.lineWidth = across === 0 ? 1.1 : 0.65;
+          ctx.globalAlpha = across === 0 ? 0.25 : 0.14;
+          ctx.stroke();
+        }
+      }
+
+      for (const particle of loginParticles) {
+        const driftX = Math.sin(time * 1.2 + particle.phase) * 0.012;
+        const driftY = Math.cos(time + particle.phase) * 0.01;
+        const point = project(
+          (particle.x + driftX - 0.5) * loginWidth * 1.1,
+          (particle.y + driftY - 0.5) * loginHeight * 1.1,
+          (particle.depth - 0.5) * 260
+        );
+        const alpha = (0.2 + particle.depth * 0.55) * (0.7 + Math.sin(time * 3 + particle.phase) * 0.3);
+        ctx.beginPath();
+        ctx.arc(point.x, point.y, particle.size * point.scale, 0, Math.PI * 2);
+        ctx.fillStyle = particle.depth > 0.55 ? "#b8caff" : "#6fdcff";
+        ctx.globalAlpha = alpha;
+        ctx.fill();
+      }
+      ctx.restore();
+      ctx.globalAlpha = 1;
+      ctx.globalCompositeOperation = "source-over";
+    }
+
+    loginGate.addEventListener("pointermove", event => {
+      const bounds = loginGate.getBoundingClientRect();
+      loginPointer.targetX = ((event.clientX - bounds.left) / bounds.width - 0.5) * 2;
+      loginPointer.targetY = ((event.clientY - bounds.top) / bounds.height - 0.5) * 2;
+    }, { passive: true });
+    loginGate.addEventListener("pointerleave", () => {
+      loginPointer.targetX = 0;
+      loginPointer.targetY = 0;
+    });
+    resizeLoginCanvas();
+    window.addEventListener("resize", resizeLoginCanvas);
+    requestAnimationFrame(drawLoginBackground);
+
+    function setPlaybookPanelOpen(isOpen) {
+      if (isOpen) setHistoryPanelOpen(false);
+      playbookPanel.classList.toggle("is-open", isOpen);
+      playbookPanel.setAttribute("aria-hidden", String(!isOpen));
+      playbookToggleBtn.setAttribute("aria-expanded", String(isOpen));
+    }
+
+    function setHistoryPanelOpen(isOpen) {
+      if (isOpen) setPlaybookPanelOpen(false);
+      historyPanel.classList.toggle("is-open", isOpen);
+      historyPanel.setAttribute("aria-hidden", String(!isOpen));
+      historyToggleBtn.setAttribute("aria-expanded", String(isOpen));
+    }
 
     const greetings = [
       { text: "Hello.", language: "English" },
@@ -1020,9 +1456,7 @@
       orbPointer.targetPulse = 1;
     }, { passive: true });
     orbStage.addEventListener("pointerleave", releaseOrbPointer);
-    orbStage.addEventListener("pointerup", event => {
-      if (event.pointerType === "touch") releaseOrbPointer();
-    });
+    orbStage.addEventListener("pointerup", releaseOrbPointer);
     orbStage.addEventListener("pointercancel", releaseOrbPointer);
     orbStage.addEventListener("mousemove", event => {
       if (!window.PointerEvent) updateOrbPointer(event);
@@ -1425,14 +1859,17 @@
     }
 
     function renderSessionOptions() {
-      sessionSelect.replaceChildren();
+      sessionList.replaceChildren();
       [...sessions].sort((a, b) => b.updatedAt - a.updatedAt).forEach(session => {
-        const option = document.createElement("option");
-        option.value = session.id;
-        option.textContent = session.title;
-        sessionSelect.appendChild(option);
+        const item = document.createElement("button");
+        item.type = "button";
+        item.className = `session-item${session.id === activeSessionId ? " is-active" : ""}`;
+        item.dataset.sessionId = session.id;
+        item.textContent = session.title;
+        item.title = session.title;
+        item.setAttribute("aria-current", session.id === activeSessionId ? "true" : "false");
+        sessionList.appendChild(item);
       });
-      sessionSelect.value = activeSessionId;
     }
 
     function persistState() {
@@ -1769,7 +2206,7 @@
             summary: rollingSummary,
             stream: true,
             temperature: 0.3,
-            max_tokens: detailedMode ? 1400 : 450
+            max_tokens: 450
           })
         });
 
@@ -1898,6 +2335,7 @@
         const command = button.dataset.command.slice(1);
         input.value = playbooks[command];
         autoResizeTextarea();
+        setPlaybookPanelOpen(false);
         input.focus();
       });
     });
@@ -1932,11 +2370,31 @@
     });
 
     themeSelect.addEventListener("change", () => setTheme(themeSelect.value));
-    detailModeBtn.addEventListener("click", () => {
-      detailedMode = !detailedMode;
-      detailModeBtn.textContent = detailedMode ? "Detailed" : "Concise";
-      detailModeBtn.setAttribute("aria-pressed", String(detailedMode));
-      detailModeBtn.title = `Switch to ${detailedMode ? "Concise" : "Detailed"} mode`;
+    historyToggleBtn.addEventListener("click", () => {
+      setHistoryPanelOpen(!historyPanel.classList.contains("is-open"));
+    });
+    historyCloseBtn.addEventListener("click", () => setHistoryPanelOpen(false));
+    playbookToggleBtn.addEventListener("click", () => {
+      setPlaybookPanelOpen(!playbookPanel.classList.contains("is-open"));
+    });
+    playbookCloseBtn.addEventListener("click", () => setPlaybookPanelOpen(false));
+    document.addEventListener("pointerdown", event => {
+      if (historyPanel.classList.contains("is-open") &&
+        !historyPanel.contains(event.target) &&
+        !historyToggleBtn.contains(event.target)) {
+        setHistoryPanelOpen(false);
+      }
+      if (playbookPanel.classList.contains("is-open") &&
+        !playbookPanel.contains(event.target) &&
+        !playbookToggleBtn.contains(event.target)) {
+        setPlaybookPanelOpen(false);
+      }
+    });
+    document.addEventListener("keydown", event => {
+      if (event.key === "Escape") {
+        setHistoryPanelOpen(false);
+        setPlaybookPanelOpen(false);
+      }
     });
     adminBtn.addEventListener("click", () => {
       openAdmin().catch(error => {
@@ -1974,9 +2432,16 @@
       }
     });
 
-    sessionSelect.addEventListener("change", () => switchSession(sessionSelect.value));
-    createSessionBtn.addEventListener("click", startNewSession);
-    newChatBtn.addEventListener("click", startNewSession);
+    sessionList.addEventListener("click", event => {
+      const item = event.target instanceof Element ? event.target.closest("[data-session-id]") : null;
+      if (!item || activeController) return;
+      switchSession(item.dataset.sessionId);
+      setHistoryPanelOpen(false);
+    });
+    newChatBtn.addEventListener("click", () => {
+      setHistoryPanelOpen(false);
+      startNewSession();
+    });
     renameSessionBtn.addEventListener("click", renameActiveSession);
     deleteSessionBtn.addEventListener("click", deleteActiveSession);
 
