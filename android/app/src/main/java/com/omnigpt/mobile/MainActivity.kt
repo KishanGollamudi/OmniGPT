@@ -82,7 +82,7 @@ class MainActivity : Activity() {
 
     private fun showLogin(message: String? = null) {
         val scroll = ScrollView(this).apply {
-            fillViewport = true
+            isFillViewport = true
             setBackgroundColor(COLOR_BACKGROUND)
         }
         val page = LinearLayout(this).apply {
@@ -246,7 +246,7 @@ class MainActivity : Activity() {
         root.addView(historyRow, matchWidth())
 
         val scroll = ScrollView(this).apply {
-            fillViewport = true
+            isFillViewport = true
             isVerticalScrollBarEnabled = true
             background = rounded(COLOR_CHAT, COLOR_BORDER, 14)
         }
@@ -722,7 +722,7 @@ class MainActivity : Activity() {
             setHintTextColor(COLOR_MUTED)
             setTextColor(COLOR_TEXT)
             textSize = 15f
-            singleLine = !password
+            isSingleLine = !password
             if (password) {
                 inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
             }
