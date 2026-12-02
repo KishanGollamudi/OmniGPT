@@ -17,3 +17,8 @@
 - Style login greeting `"Welcome !!!, Mr Kishan Gollamudi -- Please Sign in the below to access Omni GPT"` with bold gradient/glow blended into wave bg.
 - Switch default system prompt to general-purpose assistant (coding, general Q&A, DevOps/SRE).
 - Add image upload + vision chat analysis and free Web Speech API (`SpeechRecognition` + `speechSynthesis`) voice I/O.
+
+## P4: Python CI & Release Notes (`.github/workflows/`, `CHANGELOG.md`)
+- Add GitHub Actions quality checks: `ruff check .` and `pytest --cov=app --cov-fail-under=80`, alongside existing Android checks.
+- Add minimal unit tests needed to meet the coverage threshold.
+- Create a v1.0 changelog entry covering Web and Android UI, orb, chat sync, vision, and voice features.

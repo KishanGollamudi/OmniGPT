@@ -13,3 +13,4 @@
   - [2026-12-02] Header: replaced Sign out with ≡ menu (Themes/Sign out), removed ASK OMNI subtitle and Markdown export buttons; added live palettes.
   - [2026-12-02] P2: added authenticated backend session sync and Android merge/push via /api/sessions; live themes preserve chat/input.
   - [2026-12-02] P3: updated general assistant prompt, gradient login greeting, image/vision chat upload, and Web Speech input/output.
+  - [2026-12-02] P4: added Python lint/coverage CI, app tests, and v1.0 changelog; fixed upstream-header test setup.

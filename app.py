@@ -2,6 +2,7 @@ import base64
 import hashlib
 import hmac
 import json
+import logging
 import os
 import time
 from pathlib import Path
@@ -64,6 +65,7 @@ USAGE_STATS: dict[str, Any] = {
 }
 
 app = FastAPI(title="OmniGPT", version="2.0.0")
+LOGGER = logging.getLogger(__name__)
 
 
 @app.get("/health")
@@ -377,7 +379,7 @@ def reserve_session_usage(
             f"New messages to fold in:\n{transcript}"
         )
         summary_bytes = len(
-            "You compress chat history into concise notes.".encode("utf-8")
+            b"You compress chat history into concise notes."
         ) + len(summary_prompt.encode("utf-8"))
         summary_reservation = max(1, (summary_bytes + 2) // 3) + SUMMARY_MAX_TOKENS
 
@@ -532,8 +534,8 @@ async def update_rolling_summary(
             content = (choices[0].get("message") or {}).get("content", "").strip()
             if content:
                 return content, usage
-    except Exception:
-        pass
+    except (httpx.HTTPError, ValueError, KeyError, TypeError) as error:
+        LOGGER.warning("Could not update rolling summary: %s", error)
     return prior_summary, usage
 
 
@@ -791,7 +793,7 @@ async def chat_stream(
                 "completion_tokens": None,
             }
             yield f"data: {json.dumps({'done': True, 'summary': updated_summary, 'meta': usage_meta})}\n\n"
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - Surface failures as SSE error events.
             yield f"data: {json.dumps({'error': str(exc)})}\n\n"
         finally:
             usages = [usage, summary_usage]
