@@ -1070,7 +1070,7 @@ class MainActivity : Activity() {
             }
 
             for (index in 0 until 8) {
-                val angle = Math.toRadians(index * 45f + rotation * 0.18f)
+                val angle = Math.toRadians((index * 45f + rotation * 0.18f).toDouble())
                 val inner = coreRadius * 1.48f
                 val outer = coreRadius * (1.88f + (index % 2) * 0.18f)
                 val startX = centerX + Math.cos(angle).toFloat() * inner
