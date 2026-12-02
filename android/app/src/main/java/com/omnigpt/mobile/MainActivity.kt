@@ -2,6 +2,7 @@ package com.omnigpt.mobile
 
 import android.animation.ValueAnimator
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -11,6 +12,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RadialGradient
+import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -32,6 +34,7 @@ import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.PopupMenu
 import android.widget.ScrollView
 import android.widget.Spinner
 import android.widget.TextView
@@ -85,6 +88,7 @@ class MainActivity : Activity() {
             View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         serverUrl = DEFAULT_SERVER
+        applyTheme(preferences.getString(KEY_THEME, "Midnight").orEmpty())
         bearerToken = preferences.getString(KEY_TOKEN, "").orEmpty()
         role = preferences.getString(KEY_ROLE, "").orEmpty()
         loadSessions()
@@ -228,13 +232,25 @@ class MainActivity : Activity() {
         header.addView(text("ASK OMNI", 17, COLOR_TEXT, bold = true).apply {
             gravity = Gravity.CENTER
         }, LinearLayout.LayoutParams(0, dp(44), 1f))
-        header.addView(actionButton("Sign out").apply {
+        header.addView(actionButton("≡").apply {
             minHeight = dp(34)
             minimumHeight = dp(34)
-            setPadding(dp(8), 0, dp(8), 0)
+            setPadding(dp(10), 0, dp(10), 0)
             setOnClickListener {
-                clearAuthentication()
-                showLogin()
+                val menu = PopupMenu(this@MainActivity, this)
+                menu.menu.add(0, 100, 0, "Themes")
+                menu.menu.add(0, 101, 1, "Sign out")
+                menu.setOnMenuItemClickListener { item ->
+                    when (item.itemId) {
+                        100 -> showThemeDialog()
+                        101 -> {
+                            clearAuthentication()
+                            showLogin()
+                        }
+                    }
+                    true
+                }
+                menu.show()
             }
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)).apply {
             marginStart = dp(4)
@@ -309,20 +325,6 @@ class MainActivity : Activity() {
             1f
         ))
         root.addView(statusRow, matchWidth())
-
-        val tools = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        tools.addView(actionButton("Copy Markdown").apply {
-            setOnClickListener { copyMarkdown() }
-        }, LinearLayout.LayoutParams(0, dp(40), 1f))
-        tools.addView(actionButton("Export .md").apply {
-            setOnClickListener { exportMarkdown() }
-        }, LinearLayout.LayoutParams(0, dp(40), 1f).apply {
-            marginStart = dp(8)
-        })
-        root.addView(tools, matchWidth())
 
         val composer = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -592,10 +594,6 @@ class MainActivity : Activity() {
                     gravity = Gravity.CENTER
                     setPadding(0, dp(4), 0, 0)
                 }, matchWidth())
-                hero.addView(text("Your AI companion for DevOps & SRE", 14, COLOR_MUTED).apply {
-                    gravity = Gravity.CENTER
-                    setPadding(0, dp(6), 0, 0)
-                }, matchWidth())
                 hero.addView(suggestionCard("Design a resilient deployment"), matchWidth())
                 hero.addView(suggestionCard("Diagnose an incident"), matchWidth())
                 hero.addView(suggestionCard("Review infrastructure code"), matchWidth())
@@ -703,6 +701,65 @@ class MainActivity : Activity() {
         preferences.edit().remove(KEY_TOKEN).remove(KEY_ROLE).apply()
     }
 
+    private fun showThemeDialog() {
+        val themes = arrayOf("Midnight", "Cobalt", "Violet")
+        AlertDialog.Builder(this)
+            .setTitle("Themes")
+            .setItems(themes) { _, position ->
+                val theme = themes[position]
+                val draft = promptInput?.text?.toString().orEmpty()
+                applyTheme(theme)
+                preferences.edit().putString(KEY_THEME, theme).apply()
+                showWorkspace()
+                promptInput?.setText(draft)
+            }
+            .show()
+    }
+
+    private fun applyTheme(theme: String) {
+        when (theme) {
+            "Cobalt" -> {
+                COLOR_BACKGROUND = Color.rgb(5, 12, 28)
+                COLOR_INPUT = Color.rgb(12, 27, 52)
+                COLOR_BUTTON = Color.rgb(24, 48, 82)
+                COLOR_BORDER = Color.rgb(50, 101, 155)
+                COLOR_GLASS = Color.argb(175, 12, 28, 52)
+                COLOR_GLASS_USER = Color.argb(168, 18, 58, 92)
+                COLOR_GLASS_BORDER = Color.argb(55, 125, 211, 252)
+                COLOR_TEXT = Color.rgb(235, 246, 255)
+                COLOR_MUTED = Color.rgb(154, 183, 211)
+                COLOR_PRIMARY = Color.rgb(56, 189, 248)
+            }
+            "Violet" -> {
+                COLOR_BACKGROUND = Color.rgb(13, 8, 24)
+                COLOR_INPUT = Color.rgb(30, 20, 48)
+                COLOR_BUTTON = Color.rgb(48, 34, 74)
+                COLOR_BORDER = Color.rgb(103, 78, 145)
+                COLOR_GLASS = Color.argb(175, 29, 21, 48)
+                COLOR_GLASS_USER = Color.argb(168, 58, 35, 82)
+                COLOR_GLASS_BORDER = Color.argb(55, 216, 180, 254)
+                COLOR_TEXT = Color.rgb(246, 239, 255)
+                COLOR_MUTED = Color.rgb(188, 170, 211)
+                COLOR_PRIMARY = Color.rgb(192, 132, 252)
+            }
+            else -> {
+                COLOR_BACKGROUND = Color.rgb(7, 10, 19)
+                COLOR_INPUT = Color.rgb(15, 21, 37)
+                COLOR_BUTTON = Color.rgb(31, 40, 59)
+                COLOR_BORDER = Color.rgb(54, 68, 96)
+                COLOR_GLASS = Color.argb(175, 18, 24, 38)
+                COLOR_GLASS_USER = Color.argb(168, 24, 42, 64)
+                COLOR_GLASS_BORDER = Color.argb(48, 255, 255, 255)
+                COLOR_TEXT = Color.rgb(239, 244, 255)
+                COLOR_MUTED = Color.rgb(157, 171, 198)
+                COLOR_PRIMARY = Color.rgb(137, 200, 255)
+            }
+        }
+        COLOR_ORB_ACCENT = COLOR_PRIMARY
+        window.statusBarColor = COLOR_BACKGROUND
+        window.navigationBarColor = COLOR_BACKGROUND
+    }
+
     private fun loadSessions() {
         val stored = preferences.getString(KEY_SESSIONS, null)
         if (stored != null) {
@@ -779,68 +836,62 @@ class MainActivity : Activity() {
     private inner class OmniOrbView(context: Context) : View(context) {
         private val haloPaint = Paint(Paint.ANTI_ALIAS_FLAG)
         private val corePaint = Paint(Paint.ANTI_ALIAS_FLAG)
-        private val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        private val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+        private val meshPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
-            strokeWidth = dp(1).toFloat()
-            color = Color.argb(110, 179, 231, 255)
+            strokeWidth = dp(0.55f).toFloat()
+            color = Color.argb(42, 103, 232, 249)
         }
-        private val highlightPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.argb(180, 240, 252, 255)
+        private val cyanNodePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(34, 211, 238) }
+        private val goldNodePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(251, 191, 36) }
+        private val antennaPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = dp(0.65f).toFloat()
+            color = Color.argb(150, 103, 232, 249)
         }
+        private val antennaTipPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(165, 243, 252) }
         private var centerX = 0f
         private var centerY = 0f
         private var coreRadius = 0f
         private var pulse = 0.5f
+        private var rotation = 0f
         private var dragX = 0f
         private var dragY = 0f
         private var touchBoost = 0f
-        private val animator = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 2600
+        private val animator = ValueAnimator.ofFloat(0f, 360f).apply {
+            duration = 5200
             repeatCount = ValueAnimator.INFINITE
-            repeatMode = ValueAnimator.REVERSE
+            repeatMode = ValueAnimator.RESTART
             interpolator = AccelerateDecelerateInterpolator()
             addUpdateListener {
-                pulse = it.animatedValue as Float
+                rotation = it.animatedValue as Float
+                pulse = 0.5f + Math.sin(Math.toRadians(rotation.toDouble())).toFloat() * 0.5f
                 invalidate()
             }
         }
 
         init {
             contentDescription = "Omni AI orb"
-            setOnTouchListener { _, event ->
-                when (event.actionMasked) {
-                    MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
-                        dragX = (event.x - width / 2f).coerceIn(-width * 0.16f, width * 0.16f)
-                        dragY = (event.y - height / 2f).coerceIn(-height * 0.16f, height * 0.16f)
-                        touchBoost = 1f
-                        invalidate()
-                    }
-                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                        touchBoost = 0f
-                        dragX = 0f
-                        dragY = 0f
-                        invalidate()
-                    }
-                }
-                true
-            }
+            setBackgroundColor(Color.TRANSPARENT)
         }
 
         override fun onSizeChanged(width: Int, height: Int, oldWidth: Int, oldHeight: Int) {
             super.onSizeChanged(width, height, oldWidth, oldHeight)
             centerX = width / 2f
             centerY = height / 2f
-            coreRadius = minOf(width, height) * 0.31f
+            coreRadius = minOf(width, height) * 0.22f
             haloPaint.shader = RadialGradient(
                 centerX,
                 centerY,
                 coreRadius * 2.35f,
                 intArrayOf(
-                    Color.argb(90, 93, 197, 255),
-                    Color.argb(36, 57, 134, 255),
+                    Color.argb(150, 232, 121, 249),
+                    Color.argb(125, 192, 38, 211),
+                    Color.argb(82, 126, 34, 206),
+                    Color.argb(24, 126, 34, 206),
                     Color.TRANSPARENT
                 ),
-                floatArrayOf(0.35f, 0.72f, 1f),
+                floatArrayOf(0f, 0.42f, 0.68f, 0.88f, 1f),
                 Shader.TileMode.CLAMP
             )
             corePaint.shader = RadialGradient(
@@ -848,33 +899,102 @@ class MainActivity : Activity() {
                 centerY - coreRadius * 0.28f,
                 coreRadius * 1.45f,
                 intArrayOf(
-                    Color.rgb(220, 248, 255),
-                    Color.rgb(105, 198, 255),
-                    Color.rgb(57, 127, 245),
-                    Color.rgb(25, 45, 114)
+                    Color.WHITE,
+                    Color.rgb(56, 189, 248),
+                    Color.rgb(125, 211, 252),
+                    Color.rgb(232, 121, 249)
                 ),
-                floatArrayOf(0f, 0.3f, 0.68f, 1f),
+                floatArrayOf(0f, 0.38f, 0.72f, 1f),
                 Shader.TileMode.CLAMP
             )
         }
 
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
-            val scale = 0.94f + pulse * 0.08f
+            val scale = 0.96f + pulse * 0.055f + touchBoost * 0.08f
             val interactionScale = 1f + touchBoost * 0.06f
             canvas.save()
             canvas.translate(dragX * 0.35f, dragY * 0.35f)
             canvas.scale(scale * interactionScale, scale * interactionScale, centerX, centerY)
-            canvas.drawCircle(centerX, centerY, coreRadius * 2.35f, haloPaint)
-            canvas.drawCircle(centerX, centerY, coreRadius * 1.28f, ringPaint)
+
+            val glowRadius = coreRadius * 2.35f
+            canvas.drawCircle(centerX, centerY, glowRadius, haloPaint)
             canvas.drawCircle(centerX, centerY, coreRadius, corePaint)
-            canvas.drawCircle(
-                centerX - coreRadius * 0.3f,
-                centerY - coreRadius * 0.34f,
-                coreRadius * 0.13f,
-                highlightPaint
-            )
+
+            ringPaint.strokeWidth = dp(0.85f).toFloat()
+            ringPaint.color = Color.argb(170, 103, 232, 249)
+            val orbitRadius = coreRadius * 1.72f
+            val ringTilts = floatArrayOf(-28f, 18f, 48f)
+            ringTilts.forEachIndexed { index, tilt ->
+                canvas.save()
+                canvas.rotate(tilt + rotation * (if (index == 1) -0.12f else 0.12f), centerX, centerY)
+                val rx = orbitRadius * (1f - index * 0.08f)
+                val ry = orbitRadius * (0.42f + index * 0.055f)
+                canvas.drawOval(RectF(centerX - rx, centerY - ry, centerX + rx, centerY + ry), ringPaint)
+                canvas.restore()
+            }
+
+            val nodePositions = ArrayList<Pair<Float, Float>>(16)
+            val orbit = coreRadius * 1.62f
+            for (index in 0 until 16) {
+                val angle = rotation * (if (index % 3 == 0) 0.72f else 0.58f) + index * 22.5f
+                val radians = Math.toRadians(angle.toDouble())
+                val ellipseY = 0.58f + (index % 4) * 0.045f
+                val x = centerX + Math.cos(radians).toFloat() * orbit
+                val y = centerY + Math.sin(radians).toFloat() * orbit * ellipseY
+                nodePositions.add(Pair(x, y))
+            }
+
+            for (index in nodePositions.indices) {
+                val next = nodePositions[(index + 1) % nodePositions.size]
+                val skip = nodePositions[(index + 5) % nodePositions.size]
+                val point = nodePositions[index]
+                canvas.drawLine(point.first, point.second, next.first, next.second, meshPaint)
+                canvas.drawLine(point.first, point.second, skip.first, skip.second, meshPaint)
+            }
+
+            nodePositions.forEachIndexed { index, point ->
+                val paint = if (index % 3 == 0) goldNodePaint else cyanNodePaint
+                val radius = dp(if (index % 4 == 0) 2.1f else 1.55f).toFloat()
+                canvas.drawCircle(point.first, point.second, radius * (1f + touchBoost * 0.35f), paint)
+                canvas.drawCircle(point.first, point.second, radius * 2.2f,
+                    Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        color = if (index % 3 == 0) Color.argb(35, 251, 191, 36)
+                        else Color.argb(35, 34, 211, 238)
+                    }
+                )
+            }
+
+            for (index in 0 until 8) {
+                val angle = Math.toRadians(index * 45f + rotation * 0.18f)
+                val inner = coreRadius * 1.48f
+                val outer = coreRadius * (1.88f + (index % 2) * 0.18f)
+                val startX = centerX + Math.cos(angle).toFloat() * inner
+                val startY = centerY + Math.sin(angle).toFloat() * inner
+                val endX = centerX + Math.cos(angle).toFloat() * outer
+                val endY = centerY + Math.sin(angle).toFloat() * outer
+                canvas.drawLine(startX, startY, endX, endY, antennaPaint)
+                canvas.drawCircle(endX, endY, dp(1.35f).toFloat(), antennaTipPaint)
+            }
             canvas.restore()
+        }
+
+        override fun onTouchEvent(event: MotionEvent): Boolean {
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
+                    dragX = (event.x - width / 2f).coerceIn(-width * 0.16f, width * 0.16f)
+                    dragY = (event.y - height / 2f).coerceIn(-height * 0.16f, height * 0.16f)
+                    touchBoost = 1f
+                    invalidate()
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    touchBoost = 0f
+                    dragX = 0f
+                    dragY = 0f
+                    invalidate()
+                }
+            }
+            return true
         }
 
         override fun onAttachedToWindow() {
@@ -1019,6 +1139,7 @@ class MainActivity : Activity() {
     }
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+    private fun dp(value: Float): Float = value * resources.displayMetrics.density
 
     override fun onDestroy() {
         worker.shutdownNow()
@@ -1031,20 +1152,21 @@ class MainActivity : Activity() {
         private const val DEFAULT_SERVER = "https://omnigpt-flqo.onrender.com"
         private const val KEY_TOKEN = "access_token"
         private const val KEY_ROLE = "role"
+        private const val KEY_THEME = "theme"
         private const val KEY_SESSIONS = "chat_sessions"
         private const val KEY_ACTIVE_SESSION = "active_session_id"
         private const val REQUEST_EXPORT = 101
-        private val COLOR_BACKGROUND = Color.rgb(7, 10, 19)
-        private val COLOR_INPUT = Color.rgb(15, 21, 37)
-        private val COLOR_BUTTON = Color.rgb(31, 40, 59)
-        private val COLOR_BORDER = Color.rgb(54, 68, 96)
-        private val COLOR_GLASS = Color.argb(175, 18, 24, 38)
-        private val COLOR_GLASS_USER = Color.argb(168, 24, 42, 64)
-        private val COLOR_GLASS_BORDER = Color.argb(48, 255, 255, 255)
-        private val COLOR_ORB_ACCENT = Color.rgb(122, 206, 255)
-        private val COLOR_TEXT = Color.rgb(239, 244, 255)
-        private val COLOR_MUTED = Color.rgb(157, 171, 198)
-        private val COLOR_PRIMARY = Color.rgb(137, 200, 255)
-        private val COLOR_ERROR = Color.rgb(255, 151, 137)
+        private var COLOR_BACKGROUND = Color.rgb(7, 10, 19)
+        private var COLOR_INPUT = Color.rgb(15, 21, 37)
+        private var COLOR_BUTTON = Color.rgb(31, 40, 59)
+        private var COLOR_BORDER = Color.rgb(54, 68, 96)
+        private var COLOR_GLASS = Color.argb(175, 18, 24, 38)
+        private var COLOR_GLASS_USER = Color.argb(168, 24, 42, 64)
+        private var COLOR_GLASS_BORDER = Color.argb(48, 255, 255, 255)
+        private var COLOR_ORB_ACCENT = Color.rgb(122, 206, 255)
+        private var COLOR_TEXT = Color.rgb(239, 244, 255)
+        private var COLOR_MUTED = Color.rgb(157, 171, 198)
+        private var COLOR_PRIMARY = Color.rgb(137, 200, 255)
+        private var COLOR_ERROR = Color.rgb(255, 151, 137)
     }
 }

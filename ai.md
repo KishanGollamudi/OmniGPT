@@ -9,3 +9,5 @@
   - [2026-12-01] Memory & phased queue initialized.
   - [2026-12-02] P1: Android fixed server, removed server controls, added centered ASK OMNI UI, glass suggestions, and touch-reactive orb.
   - [2026-12-02] P1 status: executed in MainActivity.kt; hardcoded server retained, Server UI removed, and orb/UI controls verified.
+  - [2026-12-02] Orb: replaced OmniOrbView with transparent cyan-magenta plasma, tilted rings, cyan/gold nodes, mesh, antennas, and touch boost.
+  - [2026-12-02] Header: replaced Sign out with ≡ menu (Themes/Sign out), removed ASK OMNI subtitle and Markdown export buttons; added live palettes.
