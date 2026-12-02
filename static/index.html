@@ -255,12 +255,17 @@
       max-height: 100%;
     }
     .login-welcome {
-      color: #e4ecff;
+      color: transparent;
       font-size: clamp(17px, 2.4vw, 22px);
-      font-weight: 600;
+      font-weight: 800;
       line-height: 1.45;
       text-align: center;
-      text-shadow: 0 2px 20px rgba(89, 150, 255, .35);
+      letter-spacing: .015em;
+      background: linear-gradient(105deg, #f8fbff 5%, #b8d7ff 35%, #c7a6ff 67%, #8be8ff 95%);
+      background-clip: text;
+      -webkit-background-clip: text;
+      filter: drop-shadow(0 2px 18px rgba(104, 170, 255, .52));
+      text-wrap: balance;
     }
     .login-card {
       width: 100%;
@@ -895,6 +900,54 @@
       box-shadow: 0 12px 45px rgba(0, 0, 0, .28), 0 0 28px rgba(86, 155, 255, .08);
     }
 
+    .composer-tool {
+      flex: 0 0 auto;
+      min-width: 40px;
+      width: 40px;
+      height: 40px;
+      padding: 0;
+      display: grid;
+      place-items: center;
+      border-radius: 50%;
+      font-size: 18px;
+    }
+    .composer-image-input { display: none; }
+    .image-preview {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      width: fit-content;
+      max-width: 100%;
+      margin: 0 0 7px 12px;
+      padding: 6px 10px;
+      border: 1px solid var(--border-subtle);
+      border-radius: 12px;
+      background: var(--bg-surface);
+      color: var(--text-secondary);
+      font: 11px var(--font-mono);
+    }
+    .image-preview img {
+      width: 42px;
+      height: 42px;
+      object-fit: cover;
+      border-radius: 7px;
+    }
+    .composer-status {
+      display: block;
+      min-height: 0;
+      padding: 2px 12px 0;
+      color: var(--text-muted);
+      font: 10px var(--font-mono);
+    }
+    .message-image {
+      display: block;
+      max-width: min(100%, 420px);
+      max-height: 360px;
+      margin-top: 8px;
+      border: 1px solid var(--border-subtle);
+      border-radius: 10px;
+    }
+
     textarea#promptInput {
       flex: 1;
       min-width: 0;
@@ -997,7 +1050,7 @@
       <p class="login-welcome">Welcome !!!, Mr Kishan Gollamudi -- Please Sign in the below to access Omni GPT</p>
       <form id="loginForm" class="login-card">
         <h1 class="login-brand"><img src="/static/logo-north-star.svg" alt="OmniGPT North Pole Star" /><span>OmniGPT</span></h1>
-        <p>Sign in to open the DevOps &amp; SRE console.</p>
+        <p>Sign in to open OmniGPT.</p>
         <label for="loginUsername">Username</label>
         <input id="loginUsername" class="field" autocomplete="username" />
         <label for="loginPassword">Password or user access key</label>
@@ -1104,15 +1157,20 @@
 
     <footer class="composer-wrap">
       <form id="chatForm" class="composer">
+        <label id="imageUploadBtn" class="btn composer-tool" for="imageInput" title="Attach an image" aria-label="Attach an image">＋</label>
+        <input id="imageInput" class="composer-image-input" type="file" accept="image/jpeg,image/png,image/webp" />
         <textarea
           id="promptInput"
           rows="1"
-          placeholder="Paste terminal output or ask a DevOps / SRE question..."
-          required
+          placeholder="Ask anything: coding, general questions, DevOps / SRE..."
         ></textarea>
+        <button id="voiceInputBtn" class="btn composer-tool" type="button" title="Speak your prompt" aria-label="Speak your prompt">🎙</button>
         <button id="stopBtn" class="btn btn-stop" type="button" style="display: none;">Stop</button>
         <button id="sendBtn" class="btn btn-primary" type="submit">Send</button>
       </form>
+      <div id="imagePreview" class="image-preview hidden"></div>
+      <span id="composerStatus" class="composer-status" role="status" aria-live="polite"></span>
+      <span id="voiceStatus" class="sr-only" role="status" aria-live="polite"></span>
       <div class="composer-hint">
         <div class="composer-hint-left">
           <div class="thread-actions">
@@ -1221,11 +1279,18 @@
     const exportStatus = document.getElementById("exportStatus");
     const copyThreadBtn = document.getElementById("copyThreadBtn");
     const exportThreadBtn = document.getElementById("exportThreadBtn");
+    const imageInput = document.getElementById("imageInput");
+    const imagePreview = document.getElementById("imagePreview");
+    const composerStatus = document.getElementById("composerStatus");
+    const voiceInputBtn = document.getElementById("voiceInputBtn");
+    const voiceStatus = document.getElementById("voiceStatus");
     const loginCanvas = document.getElementById("loginCanvas");
     const loginContext = loginCanvas.getContext("2d");
     let loginWidth = 0;
     let loginHeight = 0;
     let loginPixelRatio = 1;
+    let attachedImageDataUrl = "";
+    let recognition = null;
     const loginPointer = { x: 0, y: 0, targetX: 0, targetY: 0 };
     const loginParticles = Array.from({ length: 96 }, () => ({
       x: Math.random(),
@@ -1755,6 +1820,26 @@
       localStorage.setItem(STORAGE_KEYS.theme, selected);
     }
 
+    function isStoredMessageContent(content) {
+      if (typeof content === "string") return true;
+      return Array.isArray(content) && content.every(part =>
+        part && (
+          (part.type === "text" && typeof part.text === "string") ||
+          (part.type === "image_url" && typeof part.image_url?.url === "string" &&
+            /^data:image\/(?:jpeg|png|webp);base64,/.test(part.image_url.url))
+        )
+      );
+    }
+
+    function messageText(content) {
+      if (typeof content === "string") return content;
+      if (!Array.isArray(content)) return "";
+      const text = content.filter(part => part.type === "text").map(part => part.text).join("\n");
+      const images = content.filter(part => part.type === "image_url").length;
+      return [text, images ? `[${images} image${images === 1 ? "" : "s"} attached]` : ""]
+        .filter(Boolean).join("\n");
+    }
+
     function setAuthenticated(role) {
       authRole = role;
       setGreeting();
@@ -1849,7 +1934,7 @@
             id: session.id,
             title: typeof session.title === "string" && session.title.trim() ? session.title : "New Chat",
             messages: session.messages.filter(message =>
-              message && ["user", "assistant"].includes(message.role) && typeof message.content === "string"
+              message && ["user", "assistant"].includes(message.role) && isStoredMessageContent(message.content)
             ).slice(-40),
             rollingSummary: typeof session.rollingSummary === "string" ? session.rollingSummary : "",
             tokensUsed: Number(session.tokensUsed) || 0,
@@ -2023,14 +2108,16 @@
       const answer = messages[index];
       if (!answer || answer.role !== "assistant") return "";
       const prompt = messages.slice(0, index).reverse().find(message => message.role === "user");
-      const title = safeMarkdownTitle(prompt?.content.split(/\r?\n/, 1)[0]);
-      return `# ${title}\n\n## Prompt\n\n${prompt?.content || "Assistant response"}\n\n## Response\n\n${answer.content.trim()}\n`;
+      const promptText = messageText(prompt?.content || "");
+      const answerText = messageText(answer.content);
+      const title = safeMarkdownTitle(promptText.split(/\r?\n/, 1)[0]);
+      return `# ${title}\n\n## Prompt\n\n${promptText || "Assistant response"}\n\n## Response\n\n${answerText.trim()}\n`;
     }
 
     function buildThreadMarkdown() {
       const title = safeMarkdownTitle(activeSession.title);
-      const thread = messages.filter(message => message.content.trim()).map(message =>
-        `## ${message.role === "user" ? "User" : "OmniGPT"}\n\n${message.content.trim()}`
+      const thread = messages.filter(message => messageText(message.content).trim()).map(message =>
+        `## ${message.role === "user" ? "User" : "OmniGPT"}\n\n${messageText(message.content).trim()}`
       );
       return `# ${title}\n\n${thread.join("\n\n")}\n`;
     }
@@ -2088,7 +2175,23 @@
         bubble.className = "bubble";
 
         if (msg.role === "user") {
-          bubble.textContent = msg.content;
+          const parts = Array.isArray(msg.content)
+            ? msg.content
+            : [{ type: "text", text: msg.content }];
+          parts.forEach(part => {
+            if (part.type === "text" && part.text) {
+              const text = document.createElement("div");
+              text.textContent = part.text;
+              bubble.appendChild(text);
+            } else if (part.type === "image_url" &&
+                /^data:image\/(?:jpeg|png|webp);base64,/.test(part.image_url?.url || "")) {
+              const image = document.createElement("img");
+              image.className = "message-image";
+              image.src = part.image_url.url;
+              image.alt = "User attached image";
+              bubble.appendChild(image);
+            }
+          });
         } else {
           const isLastEmptyAssistant = isBusy && idx === messages.length - 1 && !msg.content;
           bubble.innerHTML = renderMarkdownLite(msg.content, isLastEmptyAssistant);
@@ -2096,7 +2199,7 @@
 
         row.appendChild(meta);
         row.appendChild(bubble);
-        if (msg.role === "assistant" && msg.content.trim()) {
+        if (msg.role === "assistant" && typeof msg.content === "string" && msg.content.trim()) {
           const actions = document.createElement("div");
           actions.className = "reply-actions";
           const copyButton = document.createElement("button");
@@ -2109,7 +2212,12 @@
           exportButton.type = "button";
           exportButton.textContent = "Export .md";
           exportButton.dataset.exportReply = String(idx);
-          actions.append(copyButton, exportButton);
+          const speakButton = document.createElement("button");
+          speakButton.className = "btn markdown-btn";
+          speakButton.type = "button";
+          speakButton.textContent = "Read aloud";
+          speakButton.dataset.speakReply = String(idx);
+          actions.append(copyButton, exportButton, speakButton);
           row.appendChild(actions);
         }
         frag.appendChild(row);
@@ -2182,17 +2290,24 @@
       return result.join("\n");
     }
 
-    async function sendMessage(promptText) {
+    async function sendMessage(promptText, imageDataUrl = "") {
       const targeted = resolvePlaybookPrompt((promptText || "").trim());
-      const trimmed = (trimLogsToggle.checked ? trimLogInput(targeted) : targeted).trim();
+      const trimmed = (trimLogsToggle.checked ? trimLogInput(targeted) : targeted).trim()
+        || (imageDataUrl ? "Please analyze this image and describe its relevant details." : "");
       if (!trimmed || activeController) return;
+      const userContent = imageDataUrl
+        ? [
+            { type: "text", text: trimmed },
+            { type: "image_url", image_url: { url: imageDataUrl } }
+          ]
+        : trimmed;
 
       if (!messages.length && activeSession.title === "New Chat") {
         activeSession.title = trimmed.split(/\r?\n/, 1)[0].slice(0, 60) || "New Chat";
         renderSessionOptions();
       }
       const historyBeforeTurn = [...messages];
-      messages.push({ role: "user", content: trimmed });
+      messages.push({ role: "user", content: userContent });
       const assistantMessage = { role: "assistant", content: "" };
       messages.push(assistantMessage);
 
@@ -2280,7 +2395,7 @@
           }
         } else {
           assistantMessage.content = `**Connection Failed:** ${err.message}`;
-          messages = [...historyBeforeTurn, { role: "user", content: trimmed }, assistantMessage];
+          messages = [...historyBeforeTurn, { role: "user", content: userContent }, assistantMessage];
         }
       } finally {
         activeController = null;
@@ -2298,6 +2413,20 @@
 
     viewport.addEventListener("click", async (e) => {
       const target = e.target;
+      const speakButton = target.closest("[data-speak-reply]");
+      if (speakButton && "speechSynthesis" in window) {
+        const answer = messages[Number(speakButton.dataset.speakReply)];
+        if (answer && typeof answer.content === "string") {
+          window.speechSynthesis.cancel();
+          const spokenText = answer.content
+            .replace(/```[\s\S]*?```/g, " Code block omitted. ")
+            .replace(/[`*_>#]/g, " ")
+            .replace(/\s+/g, " ")
+            .trim();
+          window.speechSynthesis.speak(new SpeechSynthesisUtterance(spokenText));
+        }
+        return;
+      }
       const codeButton = target.closest(".copy-btn");
       if (codeButton) {
         const code = decodeURIComponent(codeButton.dataset.code || "");
@@ -2453,6 +2582,124 @@
 
     input.addEventListener("input", autoResizeTextarea);
 
+    async function compressImageFile(file) {
+      if (!file.type.match(/^image\/(?:jpeg|png|webp)$/)) {
+        throw new Error("Choose a JPEG, PNG, or WebP image.");
+      }
+      if (file.size > 12 * 1024 * 1024) {
+        throw new Error("Image file must be smaller than 12 MB.");
+      }
+      if (!window.createImageBitmap) {
+        if (file.size > 650 * 1024) throw new Error("This browser cannot resize large images; choose one under 650 KB.");
+        return await new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(reader.result);
+          reader.onerror = () => reject(new Error("Could not read the selected image."));
+          reader.readAsDataURL(file);
+        });
+      }
+
+      const bitmap = await createImageBitmap(file);
+      const scale = Math.min(1, 1280 / Math.max(bitmap.width, bitmap.height));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+      canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+      canvas.getContext("2d").drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+      bitmap.close();
+
+      let blob = null;
+      for (const quality of [0.82, 0.68, 0.54]) {
+        blob = await new Promise(resolve => canvas.toBlob(resolve, "image/webp", quality));
+        if (blob && blob.size <= 900 * 1024) break;
+      }
+      if (!blob || blob.size > 900 * 1024) {
+        throw new Error("Image could not be compressed below 900 KB.");
+      }
+      return await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = () => reject(new Error("Could not read the compressed image."));
+        reader.readAsDataURL(blob);
+      });
+    }
+
+    imageInput.addEventListener("change", async () => {
+      const file = imageInput.files?.[0];
+      if (!file) return;
+      composerStatus.textContent = "Preparing image…";
+      try {
+        attachedImageDataUrl = await compressImageFile(file);
+        imagePreview.replaceChildren();
+        const preview = document.createElement("img");
+        preview.src = attachedImageDataUrl;
+        preview.alt = "Image to analyze";
+        const name = document.createElement("span");
+        name.textContent = `${file.name} · ready`;
+        const remove = document.createElement("button");
+        remove.className = "btn";
+        remove.type = "button";
+        remove.textContent = "Remove";
+        remove.addEventListener("click", () => {
+          attachedImageDataUrl = "";
+          imageInput.value = "";
+          imagePreview.classList.add("hidden");
+        });
+        imagePreview.append(preview, name, remove);
+        imagePreview.classList.remove("hidden");
+        composerStatus.textContent = "";
+      } catch (error) {
+        attachedImageDataUrl = "";
+        imagePreview.classList.add("hidden");
+        composerStatus.textContent = error.message;
+      }
+    });
+
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SpeechRecognition) {
+      voiceInputBtn.disabled = true;
+      voiceInputBtn.title = "Speech recognition is not supported by this browser.";
+    } else {
+      voiceInputBtn.addEventListener("click", () => {
+        if (recognition) {
+          recognition.stop();
+          return;
+        }
+        recognition = new SpeechRecognition();
+        recognition.lang = navigator.language || "en-US";
+        recognition.interimResults = true;
+        recognition.onresult = event => {
+          let finalText = "";
+          let interimText = "";
+          for (let index = event.resultIndex; index < event.results.length; index++) {
+            const transcript = event.results[index][0].transcript;
+            if (event.results[index].isFinal) finalText += transcript;
+            else interimText += transcript;
+          }
+          if (finalText) {
+            input.value = `${input.value}${input.value ? " " : ""}${finalText.trim()}`;
+            autoResizeTextarea();
+          }
+          voiceStatus.textContent = interimText ? `Listening: ${interimText}` : "Listening";
+        };
+        recognition.onerror = event => {
+          voiceStatus.textContent = `Speech recognition error: ${event.error}`;
+        };
+        recognition.onend = () => {
+          recognition = null;
+          voiceStatus.textContent = "";
+          voiceInputBtn.classList.remove("is-active");
+        };
+        try {
+          recognition.start();
+          voiceInputBtn.classList.add("is-active");
+          voiceStatus.textContent = "Listening";
+        } catch (error) {
+          recognition = null;
+          composerStatus.textContent = `Could not start speech recognition: ${error.message}`;
+        }
+      });
+    }
+
     input.addEventListener("keydown", (e) => {
       if (e.key === "Enter" && !e.shiftKey) {
         e.preventDefault();
@@ -2463,10 +2710,14 @@
     form.addEventListener("submit", (e) => {
       e.preventDefault();
       const val = input.value;
-      if (!val.trim()) return;
+      if ((!val.trim() && !attachedImageDataUrl) || activeController) return;
+      const imageDataUrl = attachedImageDataUrl;
+      attachedImageDataUrl = "";
+      imagePreview.classList.add("hidden");
+      imageInput.value = "";
       input.value = "";
       autoResizeTextarea();
-      sendMessage(val);
+      sendMessage(val, imageDataUrl);
     });
 
     renderSessionOptions();

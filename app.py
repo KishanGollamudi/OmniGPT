@@ -20,6 +20,8 @@ from pydantic import BaseModel, Field
 LOCKED_ENDPOINT_URL = "https://api.groq.com/openai/v1"
 LOCKED_API_KEY = os.getenv("LLM_API_KEY", "").strip()
 LOCKED_MODEL = "openai/gpt-oss-20b"
+LOCKED_VISION_MODEL = "meta-llama/llama-4-scout-17b-16e-instruct"
+MAX_IMAGE_DATA_URL_LENGTH = 4 * 1024 * 1024
 ADMIN_USERNAME = os.getenv("ADMIN_USERNAME", "").strip()
 ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD", "")
 USER_ACCESS_KEY = os.getenv("USER_ACCESS_KEY", "")
@@ -43,8 +45,8 @@ INDEX_FILE = (
 )
 
 SYSTEM_PROMPT = (
-    "You are OmniGPT, a concise DevOps and SRE assistant. Return direct commands, "
-    "minimal diffs, and terse bullet points. Omit introductions and conclusions."
+    "You are OmniGPT, a helpful general-purpose assistant. Support coding, "
+    "general questions, DevOps, and SRE. Be clear, accurate, and appropriately concise."
 )
 ACTIVE_SYSTEM_PROMPT = SYSTEM_PROMPT
 ACTIVE_TEMPERATURE = 0.3
@@ -83,7 +85,7 @@ if STATIC_DIR.exists():
 
 class ChatMessage(BaseModel):
     role: str
-    content: str
+    content: str | list[dict[str, Any]]
 
 
 class ChatRequest(BaseModel):
@@ -93,6 +95,66 @@ class ChatRequest(BaseModel):
     stream: bool = True
     max_tokens: int | None = Field(default=None, ge=1, le=8192)
     temperature: float | None = None
+
+
+def normalize_message_content(content: str | list[dict[str, Any]]) -> str | list[dict[str, Any]]:
+    if isinstance(content, str):
+        return content
+    if not isinstance(content, list) or not content:
+        raise HTTPException(status_code=422, detail="Message content must be text or contain image parts.")
+
+    normalized: list[dict[str, Any]] = []
+    image_count = 0
+    for part in content:
+        if not isinstance(part, dict):
+            raise HTTPException(status_code=422, detail="Invalid multimodal message part.")
+        if part.get("type") == "text" and isinstance(part.get("text"), str):
+            normalized.append({"type": "text", "text": part["text"]})
+        elif part.get("type") == "image_url":
+            image_url = part.get("image_url")
+            url = image_url.get("url") if isinstance(image_url, dict) else None
+            if (
+                not isinstance(url, str)
+                or not url.startswith(("data:image/jpeg;base64,", "data:image/png;base64,", "data:image/webp;base64,"))
+                or len(url) > MAX_IMAGE_DATA_URL_LENGTH
+            ):
+                raise HTTPException(status_code=422, detail="Image must be a JPEG, PNG, or WebP under 3 MB.")
+            image_count += 1
+            if image_count > 4:
+                raise HTTPException(status_code=422, detail="A message can contain at most four images.")
+            normalized.append({"type": "image_url", "image_url": {"url": url}})
+        else:
+            raise HTTPException(status_code=422, detail="Invalid multimodal message part.")
+    return normalized
+
+
+def message_text(content: str | list[dict[str, Any]]) -> str:
+    if isinstance(content, str):
+        return content
+    text_parts = [
+        part["text"] for part in content
+        if part.get("type") == "text" and isinstance(part.get("text"), str)
+    ]
+    image_count = sum(part.get("type") == "image_url" for part in content)
+    if image_count:
+        text_parts.append(f"[{image_count} image{'s' if image_count != 1 else ''} attached]")
+    return "\n".join(text_parts)
+
+
+def trim_message_content(content: str | list[dict[str, Any]], limit: int) -> str | list[dict[str, Any]]:
+    if isinstance(content, str):
+        return content[:limit]
+    remaining = limit
+    trimmed: list[dict[str, Any]] = []
+    for part in content:
+        if part.get("type") == "text":
+            text = part.get("text", "")
+            if remaining > 0 and text:
+                trimmed.append({"type": "text", "text": text[:remaining]})
+                remaining -= len(text[:remaining])
+        else:
+            trimmed.append(part)
+    return trimmed
 
 
 class LoginRequest(BaseModel):
@@ -197,11 +259,11 @@ def build_upstream_headers() -> dict[str, str]:
 
 
 def build_windowed_payload(req: ChatRequest, stream: bool) -> tuple[dict[str, Any], int]:
-    clean_msgs = [
-        {"role": m.role, "content": m.content}
-        for m in req.messages
-        if m.content and m.content.strip()
-    ]
+    clean_msgs: list[dict[str, Any]] = []
+    for message in req.messages:
+        content = normalize_message_content(message.content)
+        if message_text(content).strip():
+            clean_msgs.append({"role": message.role, "content": content})
 
     latest_user_index = next(
         (index for index in range(len(clean_msgs) - 1, -1, -1) if clean_msgs[index]["role"] == "user"),
@@ -222,11 +284,11 @@ def build_windowed_payload(req: ChatRequest, stream: bool) -> tuple[dict[str, An
             "role": clean_msgs[index]["role"],
             "content": clean_msgs[index]["content"]
             if index == latest_user_index
-            else clean_msgs[index]["content"][:1200],
+            else trim_message_content(clean_msgs[index]["content"], 1200),
         }
         for index in window_indices
     ]
-    messages: list[dict[str, str]] = [{"role": "system", "content": ACTIVE_SYSTEM_PROMPT}]
+    messages: list[dict[str, Any]] = [{"role": "system", "content": ACTIVE_SYSTEM_PROMPT}]
 
     if req.summary and req.summary.strip():
         messages.append(
@@ -237,9 +299,14 @@ def build_windowed_payload(req: ChatRequest, stream: bool) -> tuple[dict[str, An
         )
 
     messages.extend(window)
+    has_image = any(
+        isinstance(message["content"], list)
+        and any(part.get("type") == "image_url" for part in message["content"])
+        for message in window
+    )
 
     payload: dict[str, Any] = {
-        "model": LOCKED_MODEL,
+        "model": LOCKED_VISION_MODEL if has_image else LOCKED_MODEL,
         "messages": messages,
         "stream": stream,
         "temperature": ACTIVE_TEMPERATURE,
@@ -292,7 +359,7 @@ def reserve_session_usage(
         )
 
     prompt_bytes = sum(
-        len(message["content"].encode("utf-8"))
+        len(json.dumps(message["content"], ensure_ascii=False).encode("utf-8"))
         for message in payload["messages"]
     )
     estimated_prompt_tokens = max(1, (prompt_bytes + 2) // 3)
@@ -300,7 +367,7 @@ def reserve_session_usage(
     if len(req.messages) >= SUMMARY_TRIGGER_MESSAGES and RECENT_WINDOW_MESSAGES > 0:
         older_messages = req.messages[:-RECENT_WINDOW_MESSAGES]
         transcript = "\n".join(
-            f"{message.role.upper()}: {message.content[:600]}"
+            f"{message.role.upper()}: {message_text(message.content)[:600]}"
             for message in older_messages[-12:]
         )
         summary_prompt = (
@@ -426,13 +493,14 @@ async def update_rolling_summary(
     headers: dict[str, str],
     model: str,
     prior_summary: str,
-    older_messages: list[dict[str, str]],
+    older_messages: list[dict[str, Any]],
 ) -> tuple[str, dict[str, Any] | None]:
     if not older_messages:
         return prior_summary, None
 
     transcript = "\n".join(
-        f"{m['role'].upper()}: {m['content'][:600]}" for m in older_messages[-12:]
+        f"{m['role'].upper()}: {message_text(m['content'])[:600]}"
+        for m in older_messages[-12:]
     )
     prompt_content = (
         "Update the running technical summary in <= 120 words. "
