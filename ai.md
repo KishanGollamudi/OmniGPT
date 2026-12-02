@@ -1,0 +1,11 @@
+# Omni Memory
+- Stack: FastAPI (`app.py`), Web (`static/index.html`), Android View/Canvas (`android/app/src/main/java/com/omnigpt/mobile/MainActivity.kt`).
+- Backend: `https://omnigpt-flqo.onrender.com` (`/health` active).
+- Rules: NEVER run `./gradlew`, `gradle`, `adb`, or local builds. Edit minimal lines only. Preserve auth, SSE, insets, North Pole Star logo.
+- Targets:
+  - Android: Hide server URL & remove `Server` button; Mobbin dark layout (`ASK OMNI`) + center touch-reactive animated Ultron orb + glass cards; live theme switch without clearing chat; sync chats with backend.
+  - Web: Funky bold greeting `"Welcome !!!, Mr Kishan Gollamudi -- Please Sign in the below to access Omni GPT"` blended into wave bg; general assistant prompt; image upload + vision analysis; free Web Speech voice I/O.
+- State:
+  - [2026-12-01] Memory & phased queue initialized.
+  - [2026-12-02] P1: Android fixed server, removed server controls, added centered ASK OMNI UI, glass suggestions, and touch-reactive orb.
+  - [2026-12-02] P1 status: executed in MainActivity.kt; hardcoded server retained, Server UI removed, and orb/UI controls verified.

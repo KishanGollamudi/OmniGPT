@@ -2,7 +2,6 @@ package com.omnigpt.mobile
 
 import android.animation.ValueAnimator
 import android.app.Activity
-import android.app.AlertDialog
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -15,13 +14,13 @@ import android.graphics.RadialGradient
 import android.graphics.Shader
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
-import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.text.InputType
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
@@ -85,7 +84,7 @@ class MainActivity : Activity() {
             View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
             View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
-        serverUrl = preferences.getString(KEY_SERVER, DEFAULT_SERVER) ?: DEFAULT_SERVER
+        serverUrl = DEFAULT_SERVER
         bearerToken = preferences.getString(KEY_TOKEN, "").orEmpty()
         role = preferences.getString(KEY_ROLE, "").orEmpty()
         loadSessions()
@@ -127,13 +126,6 @@ class MainActivity : Activity() {
             setPadding(0, dp(8), 0, dp(14))
         })
 
-        card.addView(text("Server URL", 12, COLOR_MUTED))
-        val serverInput = editField("https://omnigpt-flqo.onrender.com", false).apply {
-            setText(serverUrl)
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
-        }
-        card.addView(serverInput, matchWidth())
-
         card.addView(text("Username (optional for access key)", 12, COLOR_MUTED).apply {
             setPadding(0, dp(10), 0, 0)
         })
@@ -160,19 +152,12 @@ class MainActivity : Activity() {
         setContentView(scroll)
 
         signIn.setOnClickListener {
-            val base = serverInput.text.toString().trim().trimEnd('/')
             val username = usernameInput.text.toString().trim()
             val password = passwordInput.text.toString()
-            if (!validServerUrl(base)) {
-                status.text = "Enter a valid http:// or https:// server URL."
-                return@setOnClickListener
-            }
             if (password.isBlank()) {
                 status.text = "Enter your password or user access key."
                 return@setOnClickListener
             }
-            serverUrl = base
-            preferences.edit().putString(KEY_SERVER, serverUrl).apply()
             signIn.isEnabled = false
             status.setTextColor(COLOR_MUTED)
             status.text = "Signing in…"
@@ -239,13 +224,10 @@ class MainActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        header.addView(createBrand(32, 18), LinearLayout.LayoutParams(0, dp(44), 1f))
-        header.addView(actionButton("Server").apply {
-            minHeight = dp(34)
-            minimumHeight = dp(34)
-            setPadding(dp(8), 0, dp(8), 0)
-            setOnClickListener { showServerSettings() }
-        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)))
+        header.addView(View(this), LinearLayout.LayoutParams(dp(78), dp(44)))
+        header.addView(text("ASK OMNI", 17, COLOR_TEXT, bold = true).apply {
+            gravity = Gravity.CENTER
+        }, LinearLayout.LayoutParams(0, dp(44), 1f))
         header.addView(actionButton("Sign out").apply {
             minHeight = dp(34)
             minimumHeight = dp(34)
@@ -606,7 +588,7 @@ class MainActivity : Activity() {
                     gravity = Gravity.CENTER
                 }
                 hero.addView(OmniOrbView(this), LinearLayout.LayoutParams(dp(184), dp(184)))
-                hero.addView(text("Omni", 24, COLOR_TEXT, bold = true).apply {
+                hero.addView(text("ASK OMNI", 24, COLOR_TEXT, bold = true).apply {
                     gravity = Gravity.CENTER
                     setPadding(0, dp(4), 0, 0)
                 }, matchWidth())
@@ -614,6 +596,9 @@ class MainActivity : Activity() {
                     gravity = Gravity.CENTER
                     setPadding(0, dp(6), 0, 0)
                 }, matchWidth())
+                hero.addView(suggestionCard("Design a resilient deployment"), matchWidth())
+                hero.addView(suggestionCard("Diagnose an incident"), matchWidth())
+                hero.addView(suggestionCard("Review infrastructure code"), matchWidth())
                 content.addView(hero, LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT
@@ -712,35 +697,6 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun showServerSettings() {
-        val input = editField("Server URL", false).apply {
-            setText(serverUrl)
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
-            setPadding(dp(12), dp(10), dp(12), dp(10))
-        }
-        AlertDialog.Builder(this)
-            .setTitle("Server URL")
-            .setView(input)
-            .setNegativeButton("Cancel", null)
-            .setPositiveButton("Save") { _, _ ->
-                val newUrl = input.text.toString().trim().trimEnd('/')
-                if (!validServerUrl(newUrl)) {
-                    Toast.makeText(this, "Enter a valid http:// or https:// URL.", Toast.LENGTH_LONG).show()
-                } else if (newUrl != serverUrl) {
-                    serverUrl = newUrl
-                    preferences.edit().putString(KEY_SERVER, serverUrl).apply()
-                    clearAuthentication()
-                    showLogin("Server changed. Please sign in again.")
-                }
-            }
-            .show()
-    }
-
-    private fun validServerUrl(value: String): Boolean {
-        val uri = Uri.parse(value)
-        return (uri.scheme == "http" || uri.scheme == "https") && !uri.host.isNullOrBlank()
-    }
-
     private fun clearAuthentication() {
         bearerToken = ""
         role = ""
@@ -835,6 +791,9 @@ class MainActivity : Activity() {
         private var centerY = 0f
         private var coreRadius = 0f
         private var pulse = 0.5f
+        private var dragX = 0f
+        private var dragY = 0f
+        private var touchBoost = 0f
         private val animator = ValueAnimator.ofFloat(0f, 1f).apply {
             duration = 2600
             repeatCount = ValueAnimator.INFINITE
@@ -848,6 +807,23 @@ class MainActivity : Activity() {
 
         init {
             contentDescription = "Omni AI orb"
+            setOnTouchListener { _, event ->
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
+                        dragX = (event.x - width / 2f).coerceIn(-width * 0.16f, width * 0.16f)
+                        dragY = (event.y - height / 2f).coerceIn(-height * 0.16f, height * 0.16f)
+                        touchBoost = 1f
+                        invalidate()
+                    }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                        touchBoost = 0f
+                        dragX = 0f
+                        dragY = 0f
+                        invalidate()
+                    }
+                }
+                true
+            }
         }
 
         override fun onSizeChanged(width: Int, height: Int, oldWidth: Int, oldHeight: Int) {
@@ -885,8 +861,10 @@ class MainActivity : Activity() {
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
             val scale = 0.94f + pulse * 0.08f
+            val interactionScale = 1f + touchBoost * 0.06f
             canvas.save()
-            canvas.scale(scale, scale, centerX, centerY)
+            canvas.translate(dragX * 0.35f, dragY * 0.35f)
+            canvas.scale(scale * interactionScale, scale * interactionScale, centerX, centerY)
             canvas.drawCircle(centerX, centerY, coreRadius * 2.35f, haloPaint)
             canvas.drawCircle(centerX, centerY, coreRadius * 1.28f, ringPaint)
             canvas.drawCircle(centerX, centerY, coreRadius, corePaint)
@@ -930,6 +908,25 @@ class MainActivity : Activity() {
         setTextColor(color)
         if (bold) setTypeface(typeface, Typeface.BOLD)
     }
+
+    private fun suggestionCard(label: String): LinearLayout =
+        LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            background = rounded(COLOR_GLASS, COLOR_GLASS_BORDER, 18)
+            addView(text(label, 14, COLOR_TEXT), matchWidth())
+            setOnClickListener {
+                promptInput?.setText(label)
+                promptInput?.requestFocus()
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = dp(8)
+            }
+        }
 
     private fun editField(hintText: String, password: Boolean): EditText =
         EditText(this).apply {
@@ -1032,7 +1029,6 @@ class MainActivity : Activity() {
 
     companion object {
         private const val DEFAULT_SERVER = "https://omnigpt-flqo.onrender.com"
-        private const val KEY_SERVER = "server_url"
         private const val KEY_TOKEN = "access_token"
         private const val KEY_ROLE = "role"
         private const val KEY_SESSIONS = "chat_sessions"
