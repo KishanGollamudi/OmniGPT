@@ -184,7 +184,7 @@ class MainActivity : Activity() {
                             .putString(KEY_TOKEN, token)
                             .putString(KEY_ROLE, accountRole)
                             .apply()
-                        showWorkspace()
+                        syncSessionsFromBackend(showAfterSync = true)
                     }
                 } catch (error: Exception) {
                     mainHandler.post {
@@ -203,7 +203,7 @@ class MainActivity : Activity() {
                 val response = requestJson("/api/auth/me", "GET", token = bearerToken)
                 role = response.optString("role", role)
                 preferences.edit().putString(KEY_ROLE, role).apply()
-                mainHandler.post { showWorkspace() }
+                syncSessionsFromBackend(showAfterSync = true)
             } catch (error: Exception) {
                 mainHandler.post {
                     if (error is UnauthorizedException) {
@@ -813,6 +813,110 @@ class MainActivity : Activity() {
             .putString(KEY_SESSIONS, array.toString())
             .putString(KEY_ACTIVE_SESSION, sessions.getOrNull(activeSessionIndex)?.id)
             .apply()
+        worker.execute {
+            try {
+                requestJson(
+                    path = "/api/sessions",
+                    method = "PUT",
+                    body = JSONObject()
+                        .put("active_session_id", sessions.getOrNull(activeSessionIndex)?.id.orEmpty())
+                        .put("sessions", array),
+                    token = bearerToken
+                )
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    private fun syncSessionsFromBackend(showAfterSync: Boolean) {
+        worker.execute {
+            try {
+                val remote = requestJson("/api/sessions", "GET", token = bearerToken)
+                val remoteSessions = remote.optJSONArray("sessions") ?: JSONArray()
+                if (remoteSessions.length() > 0) {
+                    sessions.clear()
+                    activeSessionIndex = 0
+                    for (index in 0 until remoteSessions.length()) {
+                        val item = remoteSessions.getJSONObject(index)
+                        val messages = mutableListOf<ChatMessage>()
+                        val storedMessages = item.optJSONArray("messages") ?: JSONArray()
+                        for (messageIndex in 0 until storedMessages.length()) {
+                            val message = storedMessages.getJSONObject(messageIndex)
+                            val role = message.optString("role")
+                            if (role == "user" || role == "assistant") {
+                                messages.add(ChatMessage(role, message.optString("content")))
+                            }
+                        }
+                        sessions.add(
+                            ChatSession(
+                                id = item.optString("id").ifBlank { UUID.randomUUID().toString() },
+                                title = item.optString("title").ifBlank { "New Chat" },
+                                messages = messages,
+                                summary = item.optString("summary")
+                            )
+                        )
+                    }
+                    val activeId = remote.optString("active_session_id")
+                    activeSessionIndex = sessions.indexOfFirst { it.id == activeId }.takeIf { it >= 0 } ?: 0
+                    persistSessionsLocalOnly()
+                } else {
+                    persistSessionsToBackend()
+                }
+            } catch (_: Exception) {
+            }
+            if (showAfterSync) {
+                mainHandler.post { showWorkspace() }
+            }
+        }
+    }
+
+    private fun persistSessionsLocalOnly() {
+        val array = JSONArray()
+        sessions.forEach { session ->
+            val messages = JSONArray()
+            session.messages.forEach { message ->
+                messages.put(JSONObject().put("role", message.role).put("content", message.content))
+            }
+            array.put(
+                JSONObject()
+                    .put("id", session.id)
+                    .put("title", session.title)
+                    .put("summary", session.summary)
+                    .put("messages", messages)
+            )
+        }
+        preferences.edit()
+            .putString(KEY_SESSIONS, array.toString())
+            .putString(KEY_ACTIVE_SESSION, sessions.getOrNull(activeSessionIndex)?.id)
+            .apply()
+    }
+
+    private fun persistSessionsToBackend() {
+        val array = JSONArray()
+        sessions.forEach { session ->
+            val messages = JSONArray()
+            session.messages.forEach { message ->
+                messages.put(JSONObject().put("role", message.role).put("content", message.content))
+            }
+            array.put(
+                JSONObject()
+                    .put("id", session.id)
+                    .put("title", session.title)
+                    .put("summary", session.summary)
+                    .put("messages", messages)
+            )
+        }
+        try {
+            requestJson(
+                path = "/api/sessions",
+                method = "PUT",
+                body = JSONObject()
+                    .put("active_session_id", sessions.getOrNull(activeSessionIndex)?.id.orEmpty())
+                    .put("sessions", array),
+                token = bearerToken
+            )
+        } catch (_: Exception) {
+        }
     }
 
     private fun createBrand(sizeDp: Int, titleSizeSp: Int): LinearLayout =

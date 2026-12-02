@@ -101,6 +101,18 @@ class LoginRequest(BaseModel):
     access_key: str = ""
 
 
+class SyncedSession(BaseModel):
+    id: str = Field(min_length=1, max_length=128)
+    title: str = ""
+    summary: str = ""
+    messages: list[ChatMessage] = Field(default_factory=list)
+
+
+class SessionSyncRequest(BaseModel):
+    active_session_id: str = ""
+    sessions: list[SyncedSession] = Field(default_factory=list)
+
+
 class AdminSettings(BaseModel):
     system_prompt: str = Field(min_length=1, max_length=12000)
     temperature: float = Field(ge=0, le=2)
@@ -497,6 +509,47 @@ async def login(req: LoginRequest):
 async def auth_me(request: Request):
     claims = get_token_claims(request)
     return {"role": claims["role"], "username": claims.get("username", "")}
+
+
+SYNCED_SESSIONS: dict[str, dict[str, Any]] = {}
+
+
+def sync_account_key(claims: dict[str, Any]) -> str:
+    username = str(claims.get("username") or "").strip()
+    return f"{claims['role']}:{username or 'user'}"
+
+
+@app.get("/api/sessions")
+async def get_synced_sessions(request: Request):
+    claims = get_token_claims(request)
+    account = sync_account_key(claims)
+    return SYNCED_SESSIONS.get(account, {"active_session_id": "", "sessions": []})
+
+
+@app.put("/api/sessions")
+async def put_synced_sessions(req: SessionSyncRequest, request: Request):
+    claims = get_token_claims(request)
+    account = sync_account_key(claims)
+    sessions = []
+    for session in req.sessions[:100]:
+        sessions.append({
+            "id": session.id,
+            "title": session.title[:60] or "New Chat",
+            "summary": session.summary,
+            "messages": [
+                {"role": message.role, "content": message.content}
+                for message in session.messages[-40:]
+                if message.role in {"user", "assistant"}
+            ],
+        })
+    active_id = req.active_session_id
+    if active_id not in {session["id"] for session in sessions}:
+        active_id = sessions[0]["id"] if sessions else ""
+    SYNCED_SESSIONS[account] = {
+        "active_session_id": active_id,
+        "sessions": sessions,
+    }
+    return SYNCED_SESSIONS[account]
 
 
 @app.get("/api/admin/settings")
