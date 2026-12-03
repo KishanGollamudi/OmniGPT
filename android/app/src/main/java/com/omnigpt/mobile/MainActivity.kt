@@ -15,9 +15,7 @@ import android.graphics.Path
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
 import android.graphics.RadialGradient
-import android.graphics.RectF
 import android.graphics.Shader
-import android.graphics.SweepGradient
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
@@ -945,55 +943,59 @@ class MainActivity : Activity() {
 
     private inner class OmniOrbView(context: Context) : View(context) {
 
-        // --- Paints (pre-allocated, never recreated in onDraw) ---
+        // Pre-allocated paints — never recreated in onDraw
         private val haloPaint    = Paint(Paint.ANTI_ALIAS_FLAG)
         private val midGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
         private val corePaint    = Paint(Paint.ANTI_ALIAS_FLAG)
-        private val rimPaint     = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
+        private val boltPaint    = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND
         }
-        private val filamentPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            strokeCap = Paint.Cap.ROUND
+        private val boltGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND
         }
-        private val sweepPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
+        private val shellPaint   = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND
         }
-        private val clipPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        private val clipPaint    = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
         }
 
-        // --- Geometry (set once in onSizeChanged) ---
-        private var cx = 0f
-        private var cy = 0f
-        private var R  = 0f          // core radius
-        private val arcBounds  = RectF()
-        private val arc2Bounds = RectF()
-        private val arc3Bounds = RectF()
-        private val filamentPath = Path()
-        private var lastTheme = 0    // track COLOR_PRIMARY changes
+        // Geometry
+        private var cx = 0f; private var cy = 0f; private var R = 0f
+        private var lastTheme = 0
 
-        // --- Animation state ---
-        private var phase = 0f       // 0..2π, drives breath + filament rotation
+        // Pre-allocated Path pool — reused each frame
+        private val boltPaths = Array(18) { Path() }
+        private val shellPath = Path()
+
+        // Seeded RNG for stable bolt shapes that only reseed on phase tick
+        private val rng = java.util.Random(42L)
+        private var lastSeed = 0L
+
+        // Animation state
+        private var phase = 0f          // 0..2π breath cycle
+        private var sparkPhase = 0f     // faster spark flicker
         private var touchBoost = 0f
         private var responding = false
 
         private val breathAnimator = ValueAnimator.ofFloat(0f, (2.0 * Math.PI).toFloat()).apply {
-            duration = 4200
-            repeatCount = ValueAnimator.INFINITE
-            repeatMode = ValueAnimator.RESTART
+            duration = 3600
+            repeatCount = ValueAnimator.INFINITE; repeatMode = ValueAnimator.RESTART
             addUpdateListener { phase = it.animatedValue as Float; invalidate() }
         }
+        private val sparkAnimator = ValueAnimator.ofFloat(0f, (2.0 * Math.PI).toFloat()).apply {
+            duration = 900
+            repeatCount = ValueAnimator.INFINITE; repeatMode = ValueAnimator.RESTART
+            addUpdateListener { sparkPhase = it.animatedValue as Float }
+        }
         private val touchAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 280
-            interpolator = DecelerateInterpolator()
+            duration = 260; interpolator = DecelerateInterpolator()
             addUpdateListener { touchBoost = it.animatedValue as Float; invalidate() }
         }
 
         init {
             contentDescription = "Omni AI energy core"
             isClickable = true
-            // Software layer so PorterDuff clip works correctly on all API levels
             setLayerType(LAYER_TYPE_SOFTWARE, null)
         }
 
@@ -1004,165 +1006,161 @@ class MainActivity : Activity() {
             invalidate()
         }
 
-        // Rebuild shaders whenever size or theme changes — never inside onDraw
         private fun rebuildShaders() {
             val p = COLOR_PRIMARY
             val r = Color.red(p); val g = Color.green(p); val b = Color.blue(p)
-            // amber/gold accent for filaments
-            val ar = 251; val ag = 191; val ab = 36
-
-            // Layer 1 – outer soft halo, fades to TRANSPARENT at R*2.6
+            // Deep blue outer halo — fades fully to transparent
             haloPaint.shader = RadialGradient(
-                cx, cy, R * 2.6f,
+                cx, cy, R * 2.8f,
                 intArrayOf(
-                    Color.argb(110, r, g, b),
-                    Color.argb(55,  r, g, b),
-                    Color.argb(18,  r, g, b),
+                    Color.argb(130, r, g, b),
+                    Color.argb(70,  r / 3, g / 3, minOf(255, b + 40)),
+                    Color.argb(28,  r / 4, g / 4, b / 2),
                     Color.TRANSPARENT
                 ),
-                floatArrayOf(0f, 0.38f, 0.72f, 1f),
+                floatArrayOf(0f, 0.35f, 0.68f, 1f),
                 Shader.TileMode.CLAMP
             )
-
-            // Layer 1b – tighter mid-glow ring
+            // Tighter plasma mid-glow
             midGlowPaint.shader = RadialGradient(
-                cx, cy, R * 1.55f,
+                cx, cy, R * 1.6f,
                 intArrayOf(
-                    Color.argb(140, r, g, b),
-                    Color.argb(60,  r, g, b),
+                    Color.argb(180, minOf(255, r + 60), minOf(255, g + 60), 255),
+                    Color.argb(90,  r, g, b),
                     Color.TRANSPARENT
                 ),
-                floatArrayOf(0f, 0.55f, 1f),
+                floatArrayOf(0f, 0.5f, 1f),
                 Shader.TileMode.CLAMP
             )
-
-            // Layer 2 – luminous core: white-hot centre → theme → dark edge
+            // White-hot core → cyan → transparent (no hard edge)
             corePaint.shader = RadialGradient(
-                cx - R * 0.15f, cy - R * 0.20f, R * 1.05f,
+                cx, cy, R * 1.05f,
                 intArrayOf(
                     Color.argb(255, 255, 255, 255),
-                    Color.argb(245, minOf(255, r + 80), minOf(255, g + 80), minOf(255, b + 80)),
-                    Color.argb(220, r, g, b),
-                    Color.argb(160, r / 2, g / 2, b / 2),
-                    Color.argb(0,   0,   0,   0)
+                    Color.argb(255, 220, 248, 255),
+                    Color.argb(230, minOf(255, r + 80), minOf(255, g + 80), 255),
+                    Color.argb(140, r, g, b),
+                    Color.argb(0,   0, 0, 0)
                 ),
-                floatArrayOf(0f, 0.18f, 0.52f, 0.82f, 1f),
+                floatArrayOf(0f, 0.12f, 0.38f, 0.72f, 1f),
                 Shader.TileMode.CLAMP
             )
-
-            // Rim stroke paint
-            rimPaint.color = Color.argb(90, r, g, b)
-            rimPaint.strokeWidth = R * 0.04f
-
-            // Sweep gradient for the rotating arc filament
-            sweepPaint.shader = SweepGradient(
-                cx, cy,
-                intArrayOf(
-                    Color.TRANSPARENT,
-                    Color.argb(180, ar, ag, ab),
-                    Color.argb(220, r,  g,  b),
-                    Color.argb(80,  r,  g,  b),
-                    Color.TRANSPARENT
-                ),
-                floatArrayOf(0f, 0.18f, 0.42f, 0.72f, 1f)
-            )
-            sweepPaint.strokeWidth = R * 0.055f
-
-            // Filament wave paint
-            filamentPaint.strokeWidth = R * 0.038f
-
-            // Circular clip mask (keeps everything inside the orb circle)
+            // Bolt glow (wide, soft)
+            boltGlowPaint.color = Color.argb(55, minOf(255, r + 80), minOf(255, g + 80), 255)
+            boltGlowPaint.strokeWidth = R * 0.11f
+            // Bolt core (sharp, bright)
+            boltPaint.color = Color.argb(230, 200, 240, 255)
+            boltPaint.strokeWidth = R * 0.028f
+            // Shell stroke
+            shellPaint.color = Color.argb(80, minOf(255, r + 60), minOf(255, g + 60), 255)
+            shellPaint.strokeWidth = R * 0.022f
+            // Circular DST_IN clip — keeps all drawing inside orb bounds
             clipPaint.shader = RadialGradient(
-                cx, cy, R,
+                cx, cy, R * 2.8f,
                 intArrayOf(Color.BLACK, Color.BLACK, Color.TRANSPARENT),
-                floatArrayOf(0f, 0.88f, 1f),
+                floatArrayOf(0f, 0.82f, 1f),
                 Shader.TileMode.CLAMP
             )
-
             lastTheme = p
         }
 
         override fun onSizeChanged(w: Int, h: Int, oldW: Int, oldH: Int) {
             super.onSizeChanged(w, h, oldW, oldH)
-            cx = w / 2f
-            cy = h / 2f
-            R  = minOf(w, h) * 0.30f
-            val ro = R * 1.38f
-            arcBounds.set(cx - ro, cy - ro, cx + ro, cy + ro)
-            val rm = R * 1.18f
-            arc2Bounds.set(cx - rm, cy - rm, cx + rm, cy + rm)
-            val ri = R * 0.78f
-            arc3Bounds.set(cx - ri, cy - ri, cx + ri, cy + ri)
+            cx = w / 2f; cy = h / 2f; R = minOf(w, h) * 0.32f
             rebuildShaders()
+        }
+
+        /**
+         * Build a jagged lightning bolt from (x0,y0) toward (tx,ty) with [segs] recursive
+         * midpoint-displacement segments. Uses [rng] — caller must seed before use.
+         */
+        private fun buildBolt(path: Path, x0: Float, y0: Float, tx: Float, ty: Float, segs: Int) {
+            path.rewind()
+            // Flatten into a point list via midpoint displacement
+            val pts = mutableListOf(x0, y0, tx, ty)
+            repeat(segs) {
+                val next = mutableListOf<Float>()
+                var i = 0
+                while (i < pts.size - 2) {
+                    val mx = (pts[i] + pts[i + 2]) / 2f + (rng.nextFloat() - 0.5f) * R * 0.38f
+                    val my = (pts[i + 1] + pts[i + 3]) / 2f + (rng.nextFloat() - 0.5f) * R * 0.38f
+                    next.add(pts[i]); next.add(pts[i + 1])
+                    next.add(mx);     next.add(my)
+                    i += 2
+                }
+                next.add(pts.last() - 1); next.add(pts.last())
+                pts.clear(); pts.addAll(next)
+            }
+            path.moveTo(pts[0], pts[1])
+            var i = 2
+            while (i < pts.size - 1) { path.lineTo(pts[i], pts[i + 1]); i += 2 }
         }
 
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
-
-            // Rebuild shaders if theme changed (cheap int compare)
             if (lastTheme != COLOR_PRIMARY) rebuildShaders()
 
-            val breath = (0.5f + Math.sin(phase.toDouble()).toFloat() * 0.5f)
-            val activeMod = if (responding) 0.06f else 0f
-            val scale = 0.955f + breath * 0.045f + touchBoost * 0.07f + activeMod
+            val breath = 0.5f + Math.sin(phase.toDouble()).toFloat() * 0.5f
+            val activeMod = if (responding) 0.07f else 0f
+            val scale = 0.95f + breath * 0.05f + touchBoost * 0.08f + activeMod
 
             canvas.save()
             canvas.scale(scale, scale, cx, cy)
 
-            // --- Layer 1: outer halo (transparent-safe circle, no rect fill) ---
-            canvas.drawCircle(cx, cy, R * 2.6f, haloPaint)
-            canvas.drawCircle(cx, cy, R * 1.55f, midGlowPaint)
+            // Layer 1 — deep blue outer halo
+            canvas.drawCircle(cx, cy, R * 2.8f, haloPaint)
+            // Layer 1b — tighter plasma mid-glow
+            canvas.drawCircle(cx, cy, R * 1.6f, midGlowPaint)
 
-            // --- Layer 3a: rotating sweep arc (outer orbit) ---
-            val sweepSpeed = if (responding) 2.2f else 1f
-            canvas.save()
-            canvas.rotate(Math.toDegrees(phase.toDouble()).toFloat() * sweepSpeed, cx, cy)
-            canvas.drawArc(arcBounds, -10f, 110f, false, sweepPaint)
-            canvas.rotate(180f, cx, cy)
-            canvas.drawArc(arcBounds, -10f, 70f, false, sweepPaint)
-            canvas.restore()
-
-            // --- Layer 3b: counter-rotating mid arc ---
-            canvas.save()
-            canvas.rotate(-Math.toDegrees(phase.toDouble()).toFloat() * 0.6f * sweepSpeed, cx, cy)
-            val p = COLOR_PRIMARY
-            filamentPaint.color = Color.argb(
-                (120 + breath * 80 + touchBoost * 55).toInt().coerceAtMost(255),
-                Color.red(p), Color.green(p), Color.blue(p)
-            )
-            canvas.drawArc(arc2Bounds, 30f, 80f, false, filamentPaint)
-            canvas.drawArc(arc2Bounds, 200f, 55f, false, filamentPaint)
-            canvas.restore()
-
-            // --- Layer 3c: inner wave filament (sinusoidal path inside core) ---
-            filamentPath.rewind()
-            val waveR = R * 0.62f
-            val wavePhaseShift = if (responding) phase * 1.8f else phase
-            val steps = 48
-            for (i in 0..steps) {
-                val t = i.toFloat() / steps
-                val angle = t * 2.0 * Math.PI
-                val wobble = Math.sin(angle * 3.0 + wavePhaseShift.toDouble()).toFloat() * R * 0.18f
-                val rad = (waveR + wobble).toFloat()
-                val x = cx + Math.cos(angle).toFloat() * rad
-                val y = cy + Math.sin(angle).toFloat() * rad
-                if (i == 0) filamentPath.moveTo(x, y) else filamentPath.lineTo(x, y)
+            // Layer 2 — irregular plasma shell (wobbly circle of short line segments)
+            shellPath.rewind()
+            val shellSegs = 64
+            val shellSeed = (phase * 3f).toLong()
+            if (shellSeed != lastSeed) { rng.setSeed(shellSeed); lastSeed = shellSeed }
+            for (i in 0..shellSegs) {
+                val a = i.toDouble() / shellSegs * 2.0 * Math.PI
+                val wobble = 1f + (rng.nextFloat() - 0.5f) * 0.22f +
+                    Math.sin(a * 5.0 + sparkPhase.toDouble()).toFloat() * 0.08f
+                val rad = R * wobble
+                val x = cx + Math.cos(a).toFloat() * rad
+                val y = cy + Math.sin(a).toFloat() * rad
+                if (i == 0) shellPath.moveTo(x, y) else shellPath.lineTo(x, y)
             }
-            filamentPath.close()
-            filamentPaint.color = Color.argb(
-                (80 + breath * 60 + touchBoost * 40).toInt().coerceAtMost(200),
-                251, 191, 36   // amber filament
-            )
-            canvas.drawPath(filamentPath, filamentPaint)
+            shellPath.close()
+            canvas.drawPath(shellPath, shellPaint)
 
-            // --- Layer 2: luminous core sphere ---
+            // Layer 3 — lightning bolts radiating from core outward
+            val boltCount = if (responding) 18 else 12
+            val boltSeed = (sparkPhase * 2.5f).toLong()
+            rng.setSeed(boltSeed)
+            val speedMod = if (responding) 1.6f else 1f
+            for (i in 0 until boltCount) {
+                val baseAngle = i.toDouble() * 2.0 * Math.PI / boltCount
+                val jitter = (rng.nextFloat() - 0.5f) * 0.55f
+                val angle = baseAngle + jitter + sparkPhase * 0.18f * speedMod
+                // Start near core centre with small random offset
+                val startR = R * (0.08f + rng.nextFloat() * 0.18f)
+                val x0 = cx + Math.cos(angle).toFloat() * startR
+                val y0 = cy + Math.sin(angle).toFloat() * startR
+                // End at shell surface with length variation
+                val endR = R * (0.72f + rng.nextFloat() * 0.52f)
+                val tx = cx + Math.cos(angle).toFloat() * endR
+                val ty = cy + Math.sin(angle).toFloat() * endR
+                val path = boltPaths[i % boltPaths.size]
+                buildBolt(path, x0, y0, tx, ty, 3)
+                // Glow pass then sharp pass
+                val alpha = (140 + breath * 90 + touchBoost * 50).toInt().coerceAtMost(255)
+                boltGlowPaint.alpha = (alpha * 0.45f).toInt()
+                canvas.drawPath(path, boltGlowPaint)
+                boltPaint.alpha = alpha
+                canvas.drawPath(path, boltPaint)
+            }
+
+            // Layer 4 — white-hot luminous core (drawn on top so bolts appear to emanate from it)
             canvas.drawCircle(cx, cy, R, corePaint)
 
-            // --- Rim highlight ring ---
-            canvas.drawCircle(cx, cy, R * 0.96f, rimPaint)
-
-            // --- Circular soft-clip mask: erases corners outside orb radius ---
-            canvas.drawCircle(cx, cy, R * 2.6f, clipPaint)
+            // Clip mask — DST_IN erases anything outside the orb's circular boundary
+            canvas.drawCircle(cx, cy, R * 2.8f, clipPaint)
 
             canvas.restore()
         }
@@ -1171,8 +1169,7 @@ class MainActivity : Activity() {
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     parent?.requestDisallowInterceptTouchEvent(true)
-                    touchAnimator.cancel()
-                    touchAnimator.start()
+                    touchAnimator.cancel(); touchAnimator.start()
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     touchAnimator.reverse()
@@ -1187,21 +1184,20 @@ class MainActivity : Activity() {
 
         override fun onAttachedToWindow() {
             super.onAttachedToWindow()
-            if (visibility == View.VISIBLE) breathAnimator.start()
+            if (visibility == View.VISIBLE) { breathAnimator.start(); sparkAnimator.start() }
         }
 
         override fun onDetachedFromWindow() {
-            breathAnimator.cancel()
-            touchAnimator.cancel()
+            breathAnimator.cancel(); sparkAnimator.cancel(); touchAnimator.cancel()
             super.onDetachedFromWindow()
         }
 
         override fun onVisibilityChanged(changedView: View, visibility: Int) {
             super.onVisibilityChanged(changedView, visibility)
             if (visibility == View.VISIBLE && isAttachedToWindow) {
-                if (!breathAnimator.isStarted) breathAnimator.start()
+                if (!breathAnimator.isStarted) { breathAnimator.start(); sparkAnimator.start() }
             } else {
-                breathAnimator.cancel()
+                breathAnimator.cancel(); sparkAnimator.cancel()
             }
         }
     }
