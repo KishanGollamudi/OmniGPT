@@ -11,8 +11,13 @@ import android.content.res.ColorStateList
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
 import android.graphics.RadialGradient
+import android.graphics.RectF
 import android.graphics.Shader
+import android.graphics.SweepGradient
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
@@ -24,8 +29,8 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
-import android.view.animation.DecelerateInterpolator
 import android.view.WindowInsets
+import android.view.animation.DecelerateInterpolator
 import android.view.WindowManager
 import android.widget.ArrayAdapter
 import android.widget.Button
@@ -939,35 +944,57 @@ class MainActivity : Activity() {
         }
 
     private inner class OmniOrbView(context: Context) : View(context) {
-        private val haloPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-        private val corePaint = Paint(Paint.ANTI_ALIAS_FLAG)
-        private var centerX = 0f
-        private var centerY = 0f
-        private var coreRadius = 0f
-        private var breathPhase = 0f
+
+        // --- Paints (pre-allocated, never recreated in onDraw) ---
+        private val haloPaint    = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val midGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val corePaint    = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val rimPaint     = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+        }
+        private val filamentPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+        }
+        private val sweepPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+        }
+        private val clipPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
+        }
+
+        // --- Geometry (set once in onSizeChanged) ---
+        private var cx = 0f
+        private var cy = 0f
+        private var R  = 0f          // core radius
+        private val arcBounds  = RectF()
+        private val arc2Bounds = RectF()
+        private val arc3Bounds = RectF()
+        private val filamentPath = Path()
+        private var lastTheme = 0    // track COLOR_PRIMARY changes
+
+        // --- Animation state ---
+        private var phase = 0f       // 0..2π, drives breath + filament rotation
         private var touchBoost = 0f
         private var responding = false
-        private val touchPulse = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 260
-            interpolator = DecelerateInterpolator()
-            addUpdateListener {
-                touchBoost = it.animatedValue as Float
-                invalidate()
-            }
-        }
-        private val animator = ValueAnimator.ofFloat(0f, (2 * Math.PI).toFloat()).apply {
-            duration = 3800
+
+        private val breathAnimator = ValueAnimator.ofFloat(0f, (2.0 * Math.PI).toFloat()).apply {
+            duration = 4200
             repeatCount = ValueAnimator.INFINITE
             repeatMode = ValueAnimator.RESTART
-            addUpdateListener {
-                breathPhase = it.animatedValue as Float
-                invalidate()
-            }
+            addUpdateListener { phase = it.animatedValue as Float; invalidate() }
+        }
+        private val touchAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 280
+            interpolator = DecelerateInterpolator()
+            addUpdateListener { touchBoost = it.animatedValue as Float; invalidate() }
         }
 
         init {
             contentDescription = "Omni AI energy core"
             isClickable = true
+            // Software layer so PorterDuff clip works correctly on all API levels
+            setLayerType(LAYER_TYPE_SOFTWARE, null)
         }
 
         fun setResponding(active: Boolean) {
@@ -977,50 +1004,166 @@ class MainActivity : Activity() {
             invalidate()
         }
 
+        // Rebuild shaders whenever size or theme changes — never inside onDraw
         private fun rebuildShaders() {
-            val primary = COLOR_PRIMARY
-            val r = Color.red(primary); val g = Color.green(primary); val b = Color.blue(primary)
+            val p = COLOR_PRIMARY
+            val r = Color.red(p); val g = Color.green(p); val b = Color.blue(p)
+            // amber/gold accent for filaments
+            val ar = 251; val ag = 191; val ab = 36
+
+            // Layer 1 – outer soft halo, fades to TRANSPARENT at R*2.6
             haloPaint.shader = RadialGradient(
-                centerX, centerY, coreRadius * 2.4f,
+                cx, cy, R * 2.6f,
                 intArrayOf(
-                    Color.argb(90, r, g, b),
-                    Color.argb(40, r, g, b),
+                    Color.argb(110, r, g, b),
+                    Color.argb(55,  r, g, b),
+                    Color.argb(18,  r, g, b),
+                    Color.TRANSPARENT
+                ),
+                floatArrayOf(0f, 0.38f, 0.72f, 1f),
+                Shader.TileMode.CLAMP
+            )
+
+            // Layer 1b – tighter mid-glow ring
+            midGlowPaint.shader = RadialGradient(
+                cx, cy, R * 1.55f,
+                intArrayOf(
+                    Color.argb(140, r, g, b),
+                    Color.argb(60,  r, g, b),
                     Color.TRANSPARENT
                 ),
                 floatArrayOf(0f, 0.55f, 1f),
                 Shader.TileMode.CLAMP
             )
+
+            // Layer 2 – luminous core: white-hot centre → theme → dark edge
             corePaint.shader = RadialGradient(
-                centerX - coreRadius * 0.18f, centerY - coreRadius * 0.22f,
-                coreRadius * 1.1f,
+                cx - R * 0.15f, cy - R * 0.20f, R * 1.05f,
                 intArrayOf(
                     Color.argb(255, 255, 255, 255),
-                    Color.argb(230, r, g, b),
-                    Color.argb(180, r / 2, g / 2, b / 2)
+                    Color.argb(245, minOf(255, r + 80), minOf(255, g + 80), minOf(255, b + 80)),
+                    Color.argb(220, r, g, b),
+                    Color.argb(160, r / 2, g / 2, b / 2),
+                    Color.argb(0,   0,   0,   0)
                 ),
-                floatArrayOf(0f, 0.45f, 1f),
+                floatArrayOf(0f, 0.18f, 0.52f, 0.82f, 1f),
                 Shader.TileMode.CLAMP
             )
+
+            // Rim stroke paint
+            rimPaint.color = Color.argb(90, r, g, b)
+            rimPaint.strokeWidth = R * 0.04f
+
+            // Sweep gradient for the rotating arc filament
+            sweepPaint.shader = SweepGradient(
+                cx, cy,
+                intArrayOf(
+                    Color.TRANSPARENT,
+                    Color.argb(180, ar, ag, ab),
+                    Color.argb(220, r,  g,  b),
+                    Color.argb(80,  r,  g,  b),
+                    Color.TRANSPARENT
+                ),
+                floatArrayOf(0f, 0.18f, 0.42f, 0.72f, 1f)
+            )
+            sweepPaint.strokeWidth = R * 0.055f
+
+            // Filament wave paint
+            filamentPaint.strokeWidth = R * 0.038f
+
+            // Circular clip mask (keeps everything inside the orb circle)
+            clipPaint.shader = RadialGradient(
+                cx, cy, R,
+                intArrayOf(Color.BLACK, Color.BLACK, Color.TRANSPARENT),
+                floatArrayOf(0f, 0.88f, 1f),
+                Shader.TileMode.CLAMP
+            )
+
+            lastTheme = p
         }
 
-        override fun onSizeChanged(width: Int, height: Int, oldWidth: Int, oldHeight: Int) {
-            super.onSizeChanged(width, height, oldWidth, oldHeight)
-            centerX = width / 2f
-            centerY = height / 2f
-            coreRadius = minOf(width, height) * 0.28f
+        override fun onSizeChanged(w: Int, h: Int, oldW: Int, oldH: Int) {
+            super.onSizeChanged(w, h, oldW, oldH)
+            cx = w / 2f
+            cy = h / 2f
+            R  = minOf(w, h) * 0.30f
+            val ro = R * 1.38f
+            arcBounds.set(cx - ro, cy - ro, cx + ro, cy + ro)
+            val rm = R * 1.18f
+            arc2Bounds.set(cx - rm, cy - rm, cx + rm, cy + rm)
+            val ri = R * 0.78f
+            arc3Bounds.set(cx - ri, cy - ri, cx + ri, cy + ri)
             rebuildShaders()
         }
 
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
-            rebuildShaders()
-            val breath = 0.5f + Math.sin(breathPhase.toDouble()).toFloat() * 0.5f
-            val speedBreath = if (responding) 0.5f + Math.sin((breathPhase * 2.4).toDouble()).toFloat() * 0.5f else breath
-            val scale = 0.96f + speedBreath * 0.04f + touchBoost * 0.06f
+
+            // Rebuild shaders if theme changed (cheap int compare)
+            if (lastTheme != COLOR_PRIMARY) rebuildShaders()
+
+            val breath = (0.5f + Math.sin(phase.toDouble()).toFloat() * 0.5f)
+            val activeMod = if (responding) 0.06f else 0f
+            val scale = 0.955f + breath * 0.045f + touchBoost * 0.07f + activeMod
+
             canvas.save()
-            canvas.scale(scale, scale, centerX, centerY)
-            canvas.drawCircle(centerX, centerY, coreRadius * 2.4f, haloPaint)
-            canvas.drawCircle(centerX, centerY, coreRadius, corePaint)
+            canvas.scale(scale, scale, cx, cy)
+
+            // --- Layer 1: outer halo (transparent-safe circle, no rect fill) ---
+            canvas.drawCircle(cx, cy, R * 2.6f, haloPaint)
+            canvas.drawCircle(cx, cy, R * 1.55f, midGlowPaint)
+
+            // --- Layer 3a: rotating sweep arc (outer orbit) ---
+            val sweepSpeed = if (responding) 2.2f else 1f
+            canvas.save()
+            canvas.rotate(Math.toDegrees(phase.toDouble()).toFloat() * sweepSpeed, cx, cy)
+            canvas.drawArc(arcBounds, -10f, 110f, false, sweepPaint)
+            canvas.rotate(180f, cx, cy)
+            canvas.drawArc(arcBounds, -10f, 70f, false, sweepPaint)
+            canvas.restore()
+
+            // --- Layer 3b: counter-rotating mid arc ---
+            canvas.save()
+            canvas.rotate(-Math.toDegrees(phase.toDouble()).toFloat() * 0.6f * sweepSpeed, cx, cy)
+            val p = COLOR_PRIMARY
+            filamentPaint.color = Color.argb(
+                (120 + breath * 80 + touchBoost * 55).toInt().coerceAtMost(255),
+                Color.red(p), Color.green(p), Color.blue(p)
+            )
+            canvas.drawArc(arc2Bounds, 30f, 80f, false, filamentPaint)
+            canvas.drawArc(arc2Bounds, 200f, 55f, false, filamentPaint)
+            canvas.restore()
+
+            // --- Layer 3c: inner wave filament (sinusoidal path inside core) ---
+            filamentPath.rewind()
+            val waveR = R * 0.62f
+            val wavePhaseShift = if (responding) phase * 1.8f else phase
+            val steps = 48
+            for (i in 0..steps) {
+                val t = i.toFloat() / steps
+                val angle = t * 2.0 * Math.PI
+                val wobble = Math.sin(angle * 3.0 + wavePhaseShift.toDouble()).toFloat() * R * 0.18f
+                val rad = (waveR + wobble).toFloat()
+                val x = cx + Math.cos(angle).toFloat() * rad
+                val y = cy + Math.sin(angle).toFloat() * rad
+                if (i == 0) filamentPath.moveTo(x, y) else filamentPath.lineTo(x, y)
+            }
+            filamentPath.close()
+            filamentPaint.color = Color.argb(
+                (80 + breath * 60 + touchBoost * 40).toInt().coerceAtMost(200),
+                251, 191, 36   // amber filament
+            )
+            canvas.drawPath(filamentPath, filamentPaint)
+
+            // --- Layer 2: luminous core sphere ---
+            canvas.drawCircle(cx, cy, R, corePaint)
+
+            // --- Rim highlight ring ---
+            canvas.drawCircle(cx, cy, R * 0.96f, rimPaint)
+
+            // --- Circular soft-clip mask: erases corners outside orb radius ---
+            canvas.drawCircle(cx, cy, R * 2.6f, clipPaint)
+
             canvas.restore()
         }
 
@@ -1028,11 +1171,11 @@ class MainActivity : Activity() {
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     parent?.requestDisallowInterceptTouchEvent(true)
-                    touchPulse.cancel()
-                    touchPulse.start()
+                    touchAnimator.cancel()
+                    touchAnimator.start()
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    touchPulse.reverse()
+                    touchAnimator.reverse()
                     parent?.requestDisallowInterceptTouchEvent(false)
                     if (event.actionMasked == MotionEvent.ACTION_UP) performClick()
                 }
@@ -1040,27 +1183,25 @@ class MainActivity : Activity() {
             return true
         }
 
-        override fun performClick(): Boolean {
-            super.performClick()
-            return true
-        }
+        override fun performClick(): Boolean { super.performClick(); return true }
 
         override fun onAttachedToWindow() {
             super.onAttachedToWindow()
-            if (visibility == View.VISIBLE) animator.start()
+            if (visibility == View.VISIBLE) breathAnimator.start()
         }
 
         override fun onDetachedFromWindow() {
-            animator.cancel()
+            breathAnimator.cancel()
+            touchAnimator.cancel()
             super.onDetachedFromWindow()
         }
 
         override fun onVisibilityChanged(changedView: View, visibility: Int) {
             super.onVisibilityChanged(changedView, visibility)
             if (visibility == View.VISIBLE && isAttachedToWindow) {
-                if (!animator.isStarted) animator.start()
+                if (!breathAnimator.isStarted) breathAnimator.start()
             } else {
-                animator.cancel()
+                breathAnimator.cancel()
             }
         }
     }
