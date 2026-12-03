@@ -24,6 +24,7 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.animation.DecelerateInterpolator
 import android.view.WindowInsets
 import android.view.WindowManager
 import android.widget.ArrayAdapter
@@ -946,6 +947,14 @@ class MainActivity : Activity() {
         private var breathPhase = 0f
         private var touchBoost = 0f
         private var responding = false
+        private val touchPulse = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 260
+            interpolator = DecelerateInterpolator()
+            addUpdateListener {
+                touchBoost = it.animatedValue as Float
+                invalidate()
+            }
+        }
         private val animator = ValueAnimator.ofFloat(0f, (2 * Math.PI).toFloat()).apply {
             duration = 3800
             repeatCount = ValueAnimator.INFINITE
@@ -958,7 +967,6 @@ class MainActivity : Activity() {
 
         init {
             contentDescription = "Omni AI energy core"
-            setBackgroundColor(Color.TRANSPARENT)
             isClickable = true
         }
 
@@ -1020,13 +1028,12 @@ class MainActivity : Activity() {
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     parent?.requestDisallowInterceptTouchEvent(true)
-                    touchBoost = 1f
-                    invalidate()
+                    touchPulse.cancel()
+                    touchPulse.start()
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    touchBoost = 0f
+                    touchPulse.reverse()
                     parent?.requestDisallowInterceptTouchEvent(false)
-                    invalidate()
                     if (event.actionMasked == MotionEvent.ACTION_UP) performClick()
                 }
             }

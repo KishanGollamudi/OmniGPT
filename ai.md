@@ -17,3 +17,4 @@
   - [2026-12-02] P4: added Python lint/coverage CI, app tests, and v1.0 changelog; fixed upstream-header test setup.
   - [2026-12-02] Fixed orb rotation angle to use Double and upgraded setup-java to v5.
   - [2026-12-03] Orb simplified to minimal glowing core: soft radial halo + breathing scale + touch/streaming pulse using active theme COLOR_PRIMARY; removed rings, ticks, mesh, and telemetry arcs.
+- [2026-12-03] Orb touch pulse smoothed while retaining a transparent, circle-only canvas.
