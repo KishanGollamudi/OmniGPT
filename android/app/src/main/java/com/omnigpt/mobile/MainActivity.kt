@@ -27,7 +27,6 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
 import android.view.WindowManager
-import android.view.animation.AccelerateDecelerateInterpolator
 import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.EditText
@@ -69,7 +68,7 @@ class MainActivity : Activity() {
     private var busy = false
     private var pendingMarkdownExport: String? = null
     private var statusView: TextView? = null
-    private var responseOrbView: View? = null
+    private var responseOrbView: OmniOrbView? = null
     private var promptInput: EditText? = null
     private var sendButton: Button? = null
     private var sessionSpinner: Spinner? = null
@@ -126,7 +125,7 @@ class MainActivity : Activity() {
             background = rounded(COLOR_GLASS, COLOR_GLASS_BORDER, 22)
         }
         card.addView(createBrand(44, 22))
-        card.addView(text("Sign in to your DevOps & SRE console.", 14, COLOR_MUTED).apply {
+        card.addView(text("Sign in to your AI assistant.", 14, COLOR_MUTED).apply {
             setPadding(0, dp(8), 0, dp(14))
         })
 
@@ -334,7 +333,7 @@ class MainActivity : Activity() {
         }
         applyImeInsets(composer)
         val input = EditText(this).apply {
-            hint = "Ask a DevOps / SRE question…"
+            hint = "Ask anything—write, learn, plan, or solve…"
             setHintTextColor(COLOR_MUTED)
             setTextColor(COLOR_TEXT)
             textSize = 15f
@@ -417,6 +416,7 @@ class MainActivity : Activity() {
         session.messages.add(assistantMessage)
         promptInput?.setText("")
         busy = true
+        responseOrbView?.setResponding(true)
         responseOrbView?.visibility = View.VISIBLE
         sendButton?.isEnabled = false
         sessionSpinner?.isEnabled = false
@@ -473,6 +473,7 @@ class MainActivity : Activity() {
                 }
                 updatedSummary?.let { session.summary = it }
                 busy = false
+                responseOrbView?.setResponding(false)
                 responseOrbView?.visibility = View.GONE
                 sessionSpinner?.isEnabled = true
                 newSessionButton?.isEnabled = true
@@ -590,13 +591,13 @@ class MainActivity : Activity() {
                     gravity = Gravity.CENTER
                 }
                 hero.addView(OmniOrbView(this), LinearLayout.LayoutParams(dp(184), dp(184)))
-                hero.addView(text("ASK OMNI", 24, COLOR_TEXT, bold = true).apply {
+                hero.addView(text("YOUR AI ASSISTANT", 20, COLOR_TEXT, bold = true).apply {
                     gravity = Gravity.CENTER
                     setPadding(0, dp(4), 0, 0)
                 }, matchWidth())
-                hero.addView(suggestionCard("Design a resilient deployment"), matchWidth())
-                hero.addView(suggestionCard("Diagnose an incident"), matchWidth())
-                hero.addView(suggestionCard("Review infrastructure code"), matchWidth())
+                hero.addView(suggestionCard("Explain a complex topic simply"), matchWidth())
+                hero.addView(suggestionCard("Brainstorm ideas for a project"), matchWidth())
+                hero.addView(suggestionCard("Summarize or improve some writing"), matchWidth())
                 content.addView(hero, LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT
@@ -940,20 +941,27 @@ class MainActivity : Activity() {
     private inner class OmniOrbView(context: Context) : View(context) {
         private val haloPaint = Paint(Paint.ANTI_ALIAS_FLAG)
         private val corePaint = Paint(Paint.ANTI_ALIAS_FLAG)
-        private val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+        private val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+        }
+        private val telemetryPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+        }
+        private val tickPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+        }
         private val meshPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
-            strokeWidth = dp(0.55f).toFloat()
-            color = Color.argb(42, 103, 232, 249)
+            strokeWidth = dp(0.6f).toFloat()
         }
-        private val cyanNodePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(34, 211, 238) }
-        private val goldNodePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(251, 191, 36) }
-        private val antennaPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        private val nodePaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val crosshairPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
             strokeWidth = dp(0.65f).toFloat()
-            color = Color.argb(150, 103, 232, 249)
         }
-        private val antennaTipPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(165, 243, 252) }
         private var centerX = 0f
         private var centerY = 0f
         private var coreRadius = 0f
@@ -962,11 +970,13 @@ class MainActivity : Activity() {
         private var dragX = 0f
         private var dragY = 0f
         private var touchBoost = 0f
+        private var responding = false
+        private val telemetryBounds = RectF()
+        private val innerTelemetryBounds = RectF()
         private val animator = ValueAnimator.ofFloat(0f, 360f).apply {
             duration = 5200
             repeatCount = ValueAnimator.INFINITE
             repeatMode = ValueAnimator.RESTART
-            interpolator = AccelerateDecelerateInterpolator()
             addUpdateListener {
                 rotation = it.animatedValue as Float
                 pulse = 0.5f + Math.sin(Math.toRadians(rotation.toDouble())).toFloat() * 0.5f
@@ -975,8 +985,16 @@ class MainActivity : Activity() {
         }
 
         init {
-            contentDescription = "Omni AI orb"
+            contentDescription = "Omni AI energy core"
             setBackgroundColor(Color.TRANSPARENT)
+            isClickable = true
+        }
+
+        fun setResponding(active: Boolean) {
+            if (responding == active) return
+            responding = active
+            contentDescription = if (active) "Omni is generating a response" else "Omni AI energy core"
+            invalidate()
         }
 
         override fun onSizeChanged(width: Int, height: Int, oldWidth: Int, oldHeight: Int) {
@@ -984,120 +1002,179 @@ class MainActivity : Activity() {
             centerX = width / 2f
             centerY = height / 2f
             coreRadius = minOf(width, height) * 0.22f
+            telemetryBounds.set(
+                centerX - coreRadius * 1.72f,
+                centerY - coreRadius * 1.72f,
+                centerX + coreRadius * 1.72f,
+                centerY + coreRadius * 1.72f
+            )
+            innerTelemetryBounds.set(
+                centerX - coreRadius * 1.48f,
+                centerY - coreRadius * 1.48f,
+                centerX + coreRadius * 1.48f,
+                centerY + coreRadius * 1.48f
+            )
             haloPaint.shader = RadialGradient(
                 centerX,
                 centerY,
-                coreRadius * 2.35f,
+                coreRadius * 2.25f,
                 intArrayOf(
-                    Color.argb(150, 232, 121, 249),
-                    Color.argb(125, 192, 38, 211),
-                    Color.argb(82, 126, 34, 206),
-                    Color.argb(24, 126, 34, 206),
+                    Color.argb(160, 34, 211, 238),
+                    Color.argb(112, 59, 130, 246),
+                    Color.argb(62, 239, 68, 68),
+                    Color.argb(18, 30, 64, 175),
                     Color.TRANSPARENT
                 ),
-                floatArrayOf(0f, 0.42f, 0.68f, 0.88f, 1f),
+                floatArrayOf(0f, 0.36f, 0.63f, 0.86f, 1f),
                 Shader.TileMode.CLAMP
             )
             corePaint.shader = RadialGradient(
                 centerX - coreRadius * 0.22f,
                 centerY - coreRadius * 0.28f,
-                coreRadius * 1.45f,
+                coreRadius * 1.35f,
                 intArrayOf(
                     Color.WHITE,
-                    Color.rgb(56, 189, 248),
-                    Color.rgb(125, 211, 252),
-                    Color.rgb(232, 121, 249)
+                    Color.rgb(165, 243, 252),
+                    Color.rgb(34, 211, 238),
+                    Color.rgb(37, 99, 235),
+                    Color.rgb(239, 68, 68),
+                    Color.rgb(69, 10, 10)
                 ),
-                floatArrayOf(0f, 0.38f, 0.72f, 1f),
+                floatArrayOf(0f, 0.2f, 0.43f, 0.68f, 0.86f, 1f),
                 Shader.TileMode.CLAMP
             )
         }
 
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
-            val scale = 0.96f + pulse * 0.055f + touchBoost * 0.08f
-            val interactionScale = 1f + touchBoost * 0.06f
+            val activity = if (responding) 1f else 0f
+            val scale = 0.97f + pulse * 0.035f + touchBoost * 0.05f + activity * 0.025f
             canvas.save()
-            canvas.translate(dragX * 0.35f, dragY * 0.35f)
-            canvas.scale(scale * interactionScale, scale * interactionScale, centerX, centerY)
+            canvas.translate(dragX * 0.28f, dragY * 0.28f)
+            canvas.scale(scale, scale, centerX, centerY)
 
-            val glowRadius = coreRadius * 2.35f
+            val glowRadius = coreRadius * 2.25f
             canvas.drawCircle(centerX, centerY, glowRadius, haloPaint)
-            canvas.drawCircle(centerX, centerY, coreRadius, corePaint)
 
-            ringPaint.strokeWidth = dp(0.85f).toFloat()
-            ringPaint.color = Color.argb(170, 103, 232, 249)
-            val orbitRadius = coreRadius * 1.72f
-            val ringTilts = floatArrayOf(-28f, 18f, 48f)
-            ringTilts.forEachIndexed { index, tilt ->
-                canvas.save()
-                canvas.rotate(tilt + rotation * (if (index == 1) -0.12f else 0.12f), centerX, centerY)
-                val rx = orbitRadius * (1f - index * 0.08f)
-                val ry = orbitRadius * (0.42f + index * 0.055f)
-                canvas.drawOval(RectF(centerX - rx, centerY - ry, centerX + rx, centerY + ry), ringPaint)
-                canvas.restore()
-            }
-
-            val nodePositions = ArrayList<Pair<Float, Float>>(16)
-            val orbit = coreRadius * 1.62f
-            for (index in 0 until 16) {
-                val angle = rotation * (if (index % 3 == 0) 0.72f else 0.58f) + index * 22.5f
-                val radians = Math.toRadians(angle.toDouble())
-                val ellipseY = 0.58f + (index % 4) * 0.045f
-                val x = centerX + Math.cos(radians).toFloat() * orbit
-                val y = centerY + Math.sin(radians).toFloat() * orbit * ellipseY
-                nodePositions.add(Pair(x, y))
-            }
-
-            for (index in nodePositions.indices) {
-                val next = nodePositions[(index + 1) % nodePositions.size]
-                val skip = nodePositions[(index + 5) % nodePositions.size]
-                val point = nodePositions[index]
-                canvas.drawLine(point.first, point.second, next.first, next.second, meshPaint)
-                canvas.drawLine(point.first, point.second, skip.first, skip.second, meshPaint)
-            }
-
-            nodePositions.forEachIndexed { index, point ->
-                val paint = if (index % 3 == 0) goldNodePaint else cyanNodePaint
-                val radius = dp(if (index % 4 == 0) 2.1f else 1.55f).toFloat()
-                canvas.drawCircle(point.first, point.second, radius * (1f + touchBoost * 0.35f), paint)
-                canvas.drawCircle(point.first, point.second, radius * 2.2f,
-                    Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                        color = if (index % 3 == 0) Color.argb(35, 251, 191, 36)
-                        else Color.argb(35, 34, 211, 238)
-                    }
+            val rotationSpeed = if (responding) 1.8f else 1f
+            val tickRadius = coreRadius * 1.98f
+            for (index in 0 until 60) {
+                val angle = Math.toRadians((rotation * rotationSpeed + index * 6f).toDouble())
+                val major = index % 5 == 0
+                val inner = tickRadius - dp(if (major) 5f else 2.6f).toFloat()
+                val outer = tickRadius + dp(if (major) 1.2f else 0.5f).toFloat()
+                val alpha = if (major) 175 else 72
+                tickPaint.color = Color.argb(
+                    (alpha + activity * 65 + touchBoost * 25).toInt().coerceAtMost(255),
+                    if (index % 10 == 0) 251 else 103,
+                    if (index % 10 == 0) 191 else 232,
+                    if (index % 10 == 0) 36 else 249
+                )
+                tickPaint.strokeWidth = dp(if (major) 1.15f else 0.7f).toFloat()
+                canvas.drawLine(
+                    centerX + Math.cos(angle).toFloat() * inner,
+                    centerY + Math.sin(angle).toFloat() * inner,
+                    centerX + Math.cos(angle).toFloat() * outer,
+                    centerY + Math.sin(angle).toFloat() * outer,
+                    tickPaint
                 )
             }
 
+            ringPaint.strokeWidth = dp(0.8f).toFloat()
+            ringPaint.color = Color.argb(105, 125, 211, 252)
+            canvas.drawCircle(centerX, centerY, coreRadius * 1.88f, ringPaint)
+            ringPaint.color = Color.argb(150, 34, 211, 238)
+            canvas.drawCircle(centerX, centerY, coreRadius * 1.52f, ringPaint)
+
+            val segmentCount = 24
+            val litSegments = if (responding) {
+                7 + ((rotation / 15f).toInt() % 18)
+            } else {
+                15
+            }
+            telemetryPaint.strokeWidth = dp(2.1f + activity * 0.6f).toFloat()
+            for (index in 0 until segmentCount) {
+                val active = index < litSegments
+                telemetryPaint.color = when {
+                    active && responding -> Color.argb(220, 251, 191, 36)
+                    active -> Color.argb(190, 34, 211, 238)
+                    else -> Color.argb(55, 125, 211, 252)
+                }
+                canvas.drawArc(
+                    telemetryBounds,
+                    rotation * (if (responding) -1.6f else 0.32f) + index * 15f,
+                    9f,
+                    false,
+                    telemetryPaint
+                )
+                if (index % 2 == 0) {
+                    telemetryPaint.color = Color.argb(75, 96, 165, 250)
+                    canvas.drawArc(
+                        innerTelemetryBounds,
+                        -rotation * 0.42f + index * 15f,
+                        5f,
+                        false,
+                        telemetryPaint
+                    )
+                }
+            }
+
+            canvas.drawCircle(centerX, centerY, coreRadius * 1.12f, haloPaint)
+            canvas.drawCircle(centerX, centerY, coreRadius, corePaint)
+            ringPaint.strokeWidth = dp(0.75f).toFloat()
+            ringPaint.color = Color.argb(165, 165, 243, 252)
+            canvas.drawCircle(centerX, centerY, coreRadius * 0.91f, ringPaint)
+
+            crosshairPaint.color = Color.argb(95, 224, 242, 254)
+            canvas.drawLine(centerX - coreRadius * 0.56f, centerY, centerX + coreRadius * 0.56f, centerY, crosshairPaint)
+            canvas.drawLine(centerX, centerY - coreRadius * 0.56f, centerX, centerY + coreRadius * 0.56f, crosshairPaint)
+            nodePaint.color = if (responding) Color.rgb(251, 191, 36) else Color.rgb(165, 243, 252)
+            canvas.drawCircle(centerX, centerY, dp(2.1f + touchBoost * 1.2f).toFloat(), nodePaint)
+
+            meshPaint.color = Color.argb((34 + activity * 60 + touchBoost * 35).toInt(), 103, 232, 249)
+            val orbitRadius = coreRadius * 1.66f
             for (index in 0 until 8) {
-                val angle = Math.toRadians((index * 45f + rotation * 0.18f).toDouble())
-                val inner = coreRadius * 1.48f
-                val outer = coreRadius * (1.88f + (index % 2) * 0.18f)
-                val startX = centerX + Math.cos(angle).toFloat() * inner
-                val startY = centerY + Math.sin(angle).toFloat() * inner
-                val endX = centerX + Math.cos(angle).toFloat() * outer
-                val endY = centerY + Math.sin(angle).toFloat() * outer
-                canvas.drawLine(startX, startY, endX, endY, antennaPaint)
-                canvas.drawCircle(endX, endY, dp(1.35f).toFloat(), antennaTipPaint)
+                val angle = Math.toRadians((rotation * 0.38f + index * 45f).toDouble())
+                val nextAngle = Math.toRadians((rotation * 0.38f + (index + 1) * 45f).toDouble())
+                val x = centerX + Math.cos(angle).toFloat() * orbitRadius
+                val y = centerY + Math.sin(angle).toFloat() * orbitRadius
+                val nextX = centerX + Math.cos(nextAngle).toFloat() * orbitRadius
+                val nextY = centerY + Math.sin(nextAngle).toFloat() * orbitRadius
+                canvas.drawLine(x, y, nextX, nextY, meshPaint)
+                nodePaint.color = if (index % 3 == 0) Color.rgb(251, 191, 36) else Color.rgb(34, 211, 238)
+                canvas.drawCircle(x, y, dp(if (index % 2 == 0) 1.6f else 1.1f).toFloat(), nodePaint)
             }
             canvas.restore()
         }
 
         override fun onTouchEvent(event: MotionEvent): Boolean {
             when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
+                MotionEvent.ACTION_DOWN -> {
+                    parent?.requestDisallowInterceptTouchEvent(true)
                     dragX = (event.x - width / 2f).coerceIn(-width * 0.16f, width * 0.16f)
                     dragY = (event.y - height / 2f).coerceIn(-height * 0.16f, height * 0.16f)
                     touchBoost = 1f
+                    invalidate()
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    dragX = (event.x - width / 2f).coerceIn(-width * 0.16f, width * 0.16f)
+                    dragY = (event.y - height / 2f).coerceIn(-height * 0.16f, height * 0.16f)
                     invalidate()
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     touchBoost = 0f
                     dragX = 0f
                     dragY = 0f
+                    parent?.requestDisallowInterceptTouchEvent(false)
                     invalidate()
+                    if (event.actionMasked == MotionEvent.ACTION_UP) performClick()
                 }
             }
+            return true
+        }
+
+        override fun performClick(): Boolean {
+            super.performClick()
             return true
         }
 
