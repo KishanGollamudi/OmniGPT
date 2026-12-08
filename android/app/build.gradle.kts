@@ -30,6 +30,14 @@ android {
     }
 }
 
+androidComponents {
+    onVariants(selector().withBuildType("debug")) { variant ->
+        variant.outputs.forEach { output ->
+            output.outputFileName.set("omni.apk")
+        }
+    }
+}
+
 dependencies {
     testImplementation("junit:junit:4.13.2")
 }

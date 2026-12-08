@@ -8,4 +8,4 @@ Build and test from this directory:
 ./gradlew lint testDebugUnitTest assembleDebug
 ```
 
-The debug APK is written to `app/build/outputs/apk/debug/app-debug.apk`. Install it with `adb install -r app/build/outputs/apk/debug/app-debug.apk`. The `Android debug APK` GitHub Actions artifact contains the same APK and includes these install instructions in its workflow summary.
+The debug APK is written to `app/build/outputs/apk/debug/omni.apk`. Install it with `adb install -r app/build/outputs/apk/debug/omni.apk`. The `Android debug APK` GitHub Actions artifact contains the same APK and includes these install instructions in its workflow summary.

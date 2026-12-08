@@ -158,12 +158,12 @@ instructions.
 
 The [Android debug APK workflow](.github/workflows/android-apk.yml) runs on
 Android changes or manual dispatch. It runs Android lint and unit tests, builds
-`app-debug.apk`, and uploads it as the `omnigpt-android-debug-apk` Actions
+`omni.apk`, and uploads it as the `omnigpt-android-debug-apk` Actions
 artifact (retained for 14 days). The workflow uploads an Actions artifact; it
 does not publish GitHub releases automatically.
 
 The existing [`v1.0` release](https://github.com/KishanGollamudi/OmniGPT/releases/tag/v1.0)
-separately includes the downloadable [`app-debug.apk`](https://github.com/KishanGollamudi/OmniGPT/releases/download/v1.0/app-debug.apk).
+separately includes the downloadable [`omni.apk`](https://github.com/KishanGollamudi/OmniGPT/releases/download/v1.0/omni.apk).
 
 ## Repository layout
 
