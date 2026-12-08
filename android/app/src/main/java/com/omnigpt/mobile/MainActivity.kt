@@ -3,6 +3,7 @@ package com.omnigpt.mobile
 import android.animation.ValueAnimator
 import android.app.Activity
 import android.app.AlertDialog
+import android.app.Dialog
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -12,16 +13,18 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
-import android.graphics.PorterDuff
-import android.graphics.PorterDuffXfermode
 import android.graphics.RadialGradient
 import android.graphics.Shader
 import android.graphics.Typeface
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.drawable.GradientDrawable
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.util.Base64
 import android.text.InputType
 import android.view.Gravity
 import android.view.MotionEvent
@@ -30,6 +33,8 @@ import android.view.ViewGroup
 import android.view.WindowInsets
 import android.view.animation.DecelerateInterpolator
 import android.view.WindowManager
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.EditText
@@ -44,13 +49,14 @@ import android.widget.Toast
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.UUID
 import java.util.concurrent.Executors
 
-private data class ChatMessage(val role: String, var content: String)
+private data class ChatMessage(val role: String, var content: Any)
 
 private data class ChatSession(
     val id: String = UUID.randomUUID().toString(),
@@ -74,17 +80,21 @@ class MainActivity : Activity() {
     private var responseOrbView: OmniOrbView? = null
     private var promptInput: EditText? = null
     private var sendButton: Button? = null
+    private var attachmentStatusView: TextView? = null
+    private var attachedImageDataUrl: String? = null
     private var sessionSpinner: Spinner? = null
     private var newSessionButton: Button? = null
     private var conversationContent: LinearLayout? = null
     private var conversationScroll: ScrollView? = null
     private var renderedSessionId: String? = null
     private val renderedMessageBodies = mutableListOf<TextView>()
+    private val renderedMessageStatuses = mutableListOf<TextView?>()
+    private val renderedMessageStatusDetails = mutableListOf<TextView?>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.statusBarColor = Color.rgb(7, 10, 19)
-        window.navigationBarColor = Color.rgb(7, 10, 19)
+        window.statusBarColor = Color.rgb(20, 20, 19)
+        window.navigationBarColor = Color.rgb(20, 20, 19)
         window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
             View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
             View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
@@ -113,14 +123,23 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER
             setPadding(dp(22), dp(28), dp(22), dp(28))
         }
-        page.addView(text(
-            "Welcome !!!, Mr Kishan Gollamudi -- Please Sign in the below to access Omni GPT",
-            18,
-            COLOR_TEXT,
-            bold = true
-        ).apply {
+        page.addView(text("✦ OMNIGPT WORKSPACE", 10, COLOR_MUTED).apply {
             gravity = Gravity.CENTER
-            setPadding(0, 0, 0, dp(18))
+            letterSpacing = 0.12f
+            setPadding(0, 0, 0, dp(14))
+        }, matchWidth())
+        page.addView(text("Welcome back,", 30, COLOR_TEXT).apply {
+            gravity = Gravity.CENTER
+            typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+        }, matchWidth())
+        page.addView(text("Kishan Gollamudi", 34, COLOR_PRIMARY, bold = true).apply {
+            gravity = Gravity.CENTER
+            typeface = Typeface.create("serif", Typeface.NORMAL)
+            setPadding(0, 0, 0, dp(8))
+        }, matchWidth())
+        page.addView(text("Sign in below to enter your personal AI command center.", 14, COLOR_MUTED).apply {
+            gravity = Gravity.CENTER
+            setPadding(dp(16), 0, dp(16), dp(14))
         }, matchWidth())
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -329,12 +348,25 @@ class MainActivity : Activity() {
         root.addView(statusRow, matchWidth())
 
         val composer = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.BOTTOM
-            setPadding(dp(10), dp(6), dp(6), dp(6))
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(8), dp(6), dp(8), dp(6))
             background = rounded(COLOR_GLASS, COLOR_GLASS_BORDER, 22)
+            elevation = dp(7)
         }
         applyImeInsets(composer)
+        val composerRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.BOTTOM
+        }
+        val attach = actionButton("+").apply {
+            minWidth = dp(40)
+            setPadding(0, 0, 0, 0)
+            contentDescription = "Attach an image"
+            setOnClickListener { launchImagePicker() }
+        }
+        composerRow.addView(attach, LinearLayout.LayoutParams(dp(42), dp(42)).apply {
+            marginEnd = dp(4)
+        })
         val input = EditText(this).apply {
             hint = "Ask anything—write, learn, plan, or solve…"
             setHintTextColor(COLOR_MUTED)
@@ -349,15 +381,21 @@ class MainActivity : Activity() {
             setPadding(dp(6), dp(8), dp(4), dp(8))
         }
         promptInput = input
-        composer.addView(input, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        composerRow.addView(input, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         val send = actionButton("Send", primary = true)
         sendButton = send
-        composer.addView(send, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44)))
+        composerRow.addView(send, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44)))
+        composer.addView(composerRow, matchWidth())
+        attachmentStatusView = text("", 10, COLOR_MUTED).apply {
+            visibility = View.GONE
+            setPadding(dp(8), dp(4), dp(8), 0)
+        }
+        composer.addView(attachmentStatusView, matchWidth())
         root.addView(composer, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.WRAP_CONTENT
         ).apply {
-            topMargin = dp(2)
+            topMargin = dp(6)
         })
 
         setContentView(root)
@@ -404,20 +442,31 @@ class MainActivity : Activity() {
     private fun sendPrompt() {
         if (busy) return
         val prompt = promptInput?.text?.toString()?.trim().orEmpty()
-        if (prompt.isEmpty()) return
+        val imageDataUrl = attachedImageDataUrl
+        if (prompt.isEmpty() && imageDataUrl.isNullOrBlank()) return
 
         val session = sessions[activeSessionIndex]
         if (session.messages.isEmpty() && session.title == "New Chat") {
-            session.title = prompt.lineSequence().first().take(60).ifBlank { "New Chat" }
+            session.title = prompt.lineSequence().first().take(60).ifBlank { "Image analysis" }
             populateSessionPicker()
         }
-        val requestMessages = (session.messages + ChatMessage("user", prompt)).map {
+        val userContent: Any = if (imageDataUrl.isNullOrBlank()) {
+            prompt
+        } else {
+            JSONArray()
+                .put(JSONObject().put("type", "text").put("text", prompt))
+                .put(JSONObject().put("type", "image_url")
+                    .put("image_url", JSONObject().put("url", imageDataUrl)))
+        }
+        val requestMessages = (session.messages + ChatMessage("user", userContent)).map {
             ChatMessage(it.role, it.content)
         }
-        session.messages.add(ChatMessage("user", prompt))
+        session.messages.add(ChatMessage("user", userContent))
         val assistantMessage = ChatMessage("assistant", "")
         session.messages.add(assistantMessage)
         promptInput?.setText("")
+        attachedImageDataUrl = null
+        attachmentStatusView?.visibility = View.GONE
         busy = true
         responseOrbView?.setResponding(true)
         responseOrbView?.visibility = View.VISIBLE
@@ -588,6 +637,8 @@ class MainActivity : Activity() {
             if (sessionChanged || content.childCount == 0) {
                 content.removeAllViews()
                 renderedMessageBodies.clear()
+                renderedMessageStatuses.clear()
+                renderedMessageStatusDetails.clear()
                 content.gravity = Gravity.CENTER
                 val hero = LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL
@@ -611,8 +662,10 @@ class MainActivity : Activity() {
             if (needsRebuild) {
                 content.removeAllViews()
                 renderedMessageBodies.clear()
+                renderedMessageStatuses.clear()
+                renderedMessageStatusDetails.clear()
                 content.gravity = Gravity.TOP
-                session.messages.forEach { message ->
+                session.messages.forEachIndexed { index, message ->
                     val card = LinearLayout(this).apply {
                         orientation = LinearLayout.VERTICAL
                         setPadding(dp(16), dp(12), dp(16), dp(14))
@@ -628,14 +681,56 @@ class MainActivity : Activity() {
                         COLOR_ORB_ACCENT,
                         bold = true
                     ), matchWidth())
-                    val body = text(message.content, 15, COLOR_TEXT).apply {
+                    val isAssistant = message.role == "assistant"
+                    val isCurrentResponse = busy && index == session.messages.lastIndex && isAssistant
+                    val status = if (isAssistant) text(
+                        if (isCurrentResponse) "Thinking · generating response" else "Response status",
+                        10,
+                        COLOR_MUTED
+                    ).apply {
+                        setPadding(dp(10), dp(6), dp(10), dp(6))
+                        background = rounded(COLOR_INPUT, COLOR_GLASS_BORDER, 16)
+                        isClickable = true
+                    } else null
+                    val statusDetails = if (isAssistant) text(
+                        if (isCurrentResponse) "Omni is generating a response."
+                        else "Generation status only; internal reasoning is not exposed.",
+                        11,
+                        COLOR_MUTED
+                    ).apply {
+                        visibility = View.GONE
+                        setPadding(dp(4), dp(4), dp(4), 0)
+                    } else null
+                    if (status != null && statusDetails != null) {
+                        status.setOnClickListener {
+                            statusDetails.visibility =
+                                if (statusDetails.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+                        }
+                        card.addView(status, LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.WRAP_CONTENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT
+                        ).apply { bottomMargin = dp(6) })
+                        card.addView(statusDetails, matchWidth())
+                    }
+                    renderedMessageStatuses.add(status)
+                    renderedMessageStatusDetails.add(statusDetails)
+                    val body = text(messageDisplayText(message.content), 15, COLOR_TEXT).apply {
                         typeface = Typeface.create("sans-serif", Typeface.NORMAL)
                         setLineSpacing(dp(3).toFloat(), 1f)
                         setTextIsSelectable(true)
                         setPadding(0, dp(5), 0, 0)
                     }
+                    if (isAssistant && message.content is String && isArtifactContent(message.content as String)) {
+                        body.setOnClickListener { showArtifactViewer(message.content as String) }
+                    }
                     renderedMessageBodies.add(body)
                     card.addView(body, matchWidth())
+                    if (isAssistant && message.content is String && isArtifactContent(message.content as String)) {
+                        card.addView(text("Open artifact ↗", 11, COLOR_ORB_ACCENT).apply {
+                            setPadding(0, dp(8), 0, 0)
+                            setOnClickListener { showArtifactViewer(message.content as String) }
+                        }, matchWidth())
+                    }
                     content.addView(card, LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT,
                         ViewGroup.LayoutParams.WRAP_CONTENT
@@ -646,17 +741,143 @@ class MainActivity : Activity() {
                 renderedSessionId = session.id
             }
             session.messages.forEachIndexed { index, message ->
-                renderedMessageBodies[index].text = message.content
+                renderedMessageBodies[index].text = messageDisplayText(message.content)
+                val isCurrentResponse = busy && index == session.messages.lastIndex && message.role == "assistant"
+                renderedMessageStatuses.getOrNull(index)?.text =
+                    if (isCurrentResponse) "Thinking · generating response" else "Response status"
+                renderedMessageStatusDetails.getOrNull(index)?.text =
+                    if (isCurrentResponse) "Omni is generating a response."
+                    else "Generation status only; internal reasoning is not exposed."
             }
         }
         conversationScroll?.post { conversationScroll?.fullScroll(View.FOCUS_DOWN) }
+    }
+
+    private fun messageDisplayText(content: Any): String {
+        if (content is String) return content
+        if (content is JSONArray) {
+            val textParts = mutableListOf<String>()
+            var images = 0
+            for (index in 0 until content.length()) {
+                val part = content.optJSONObject(index) ?: continue
+                if (part.optString("type") == "text") {
+                    part.optString("text").takeIf { it.isNotBlank() }?.let(textParts::add)
+                } else if (part.optString("type") == "image_url") {
+                    images++
+                }
+            }
+            if (images > 0) textParts.add("[$images image${if (images == 1) "" else "s"} attached]")
+            return textParts.joinToString("\n")
+        }
+        return content.toString()
+    }
+
+    private fun isArtifactContent(content: String): Boolean =
+        content.length >= 700 || Regex("(?s)```(?:html|svg|markdown|md|mermaid)\\s*\\n.*?```", RegexOption.IGNORE_CASE)
+            .containsMatchIn(content)
+
+    private fun showArtifactViewer(content: String) {
+        val block = Regex("(?s)```([\\w+-]*)\\s*\\n(.*?)```").find(content)
+        val language = block?.groupValues?.getOrNull(1)?.lowercase().orEmpty()
+        val source = block?.groupValues?.getOrNull(2)?.trim() ?: content
+        val dialog = Dialog(this)
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(18), dp(18), dp(18))
+            background = rounded(COLOR_BACKGROUND, COLOR_GLASS_BORDER, 22)
+        }
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        header.addView(text("Artifact", 17, COLOR_TEXT, bold = true), LinearLayout.LayoutParams(
+            0,
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            1f
+        ))
+        header.addView(actionButton("Close").apply {
+            setOnClickListener { dialog.dismiss() }
+        })
+        panel.addView(header, matchWidth())
+
+        val controls = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(12), 0, dp(10))
+        }
+        val previewButton = actionButton("Preview")
+        val codeButton = actionButton("Code")
+        controls.addView(previewButton, LinearLayout.LayoutParams(0, dp(40), 1f))
+        controls.addView(codeButton, LinearLayout.LayoutParams(0, dp(40), 1f).apply {
+            marginStart = dp(8)
+        })
+        panel.addView(controls, matchWidth())
+        val contentView = FrameLayout(this)
+        panel.addView(contentView, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            0,
+            1f
+        ))
+
+        fun showSource() {
+            contentView.removeAllViews()
+            val sourceView = text(source, 12, COLOR_TEXT).apply {
+                typeface = Typeface.create("monospace", Typeface.NORMAL)
+                setTextIsSelectable(true)
+                setPadding(dp(14), dp(14), dp(14), dp(14))
+            }
+            contentView.addView(ScrollView(this).apply { addView(sourceView) })
+        }
+
+        fun showPreview() {
+            contentView.removeAllViews()
+            if (language in setOf("html", "htm", "svg") ||
+                source.trimStart().startsWith("<!doctype html", ignoreCase = true) ||
+                source.trimStart().startsWith("<html", ignoreCase = true) ||
+                source.trimStart().startsWith("<svg", ignoreCase = true)) {
+                val webView = WebView(this).apply {
+                    settings.javaScriptEnabled = false
+                    settings.domStorageEnabled = false
+                    settings.allowContentAccess = false
+                    settings.allowFileAccess = false
+                    settings.blockNetworkLoads = true
+                    webViewClient = WebViewClient()
+                    val html = if (source.trimStart().startsWith("<svg", ignoreCase = true)) {
+                        "<!doctype html><meta name='viewport' content='width=device-width,initial-scale=1'><body style='margin:0;background:#141413;color:#f2f0eb'>$source</body>"
+                    } else source
+                    loadDataWithBaseURL("about:blank", html, "text/html", "UTF-8", null)
+                }
+                contentView.addView(webView)
+            } else {
+                val previewText = if (language in setOf("md", "markdown")) source else
+                    "Preview isn't available for ${language.ifBlank { "this format" }}. Switch to Code to inspect the source."
+                contentView.addView(ScrollView(this).apply {
+                    addView(text(previewText, 14, COLOR_TEXT).apply {
+                        setTextIsSelectable(true)
+                        setPadding(dp(14), dp(14), dp(14), dp(14))
+                    })
+                })
+            }
+        }
+        previewButton.setOnClickListener { showPreview() }
+        codeButton.setOnClickListener { showSource() }
+        dialog.setContentView(panel)
+        dialog.show()
+        val sheetHeight = minOf(dp(620), (resources.displayMetrics.heightPixels * 0.84f).toInt())
+        dialog.window?.apply {
+            setBackgroundDrawableResource(android.R.color.transparent)
+            setLayout(ViewGroup.LayoutParams.MATCH_PARENT, sheetHeight)
+            setGravity(Gravity.BOTTOM)
+            addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+            setDimAmount(0.48f)
+        }
+        showPreview()
     }
 
     private fun buildMarkdown(session: ChatSession): String = buildString {
         append("# ${session.title}\n\n")
         session.messages.forEach { message ->
             append(if (message.role == "user") "## You\n\n" else "## OmniGPT\n\n")
-            append(message.content)
+            append(messageDisplayText(message.content))
             append("\n\n")
         }
     }.trim() + "\n"
@@ -681,9 +902,42 @@ class MainActivity : Activity() {
         startActivityForResult(intent, REQUEST_EXPORT)
     }
 
+    private fun launchImagePicker() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "image/*"
+        }
+        startActivityForResult(intent, REQUEST_IMAGE)
+    }
+
     @Deprecated("Use the document picker result for Markdown export.")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQUEST_IMAGE && resultCode == RESULT_OK) {
+            val uri = data?.data ?: return
+            attachmentStatusView?.text = "Preparing image…"
+            attachmentStatusView?.visibility = View.VISIBLE
+            worker.execute {
+                try {
+                    val image = compressImage(uri)
+                    mainHandler.post {
+                        attachedImageDataUrl = image
+                        attachmentStatusView?.text = "Image attached · tap + to replace"
+                    }
+                } catch (error: Exception) {
+                    mainHandler.post {
+                        attachedImageDataUrl = null
+                        attachmentStatusView?.visibility = View.GONE
+                        Toast.makeText(
+                            this,
+                            error.message ?: "Could not attach the selected image.",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                }
+            }
+            return
+        }
         if (requestCode != REQUEST_EXPORT || resultCode != RESULT_OK) return
         val uri = data?.data ?: return
         try {
@@ -697,6 +951,34 @@ class MainActivity : Activity() {
         } finally {
             pendingMarkdownExport = null
         }
+    }
+
+    private fun compressImage(uri: Uri): String {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        val boundsStream = contentResolver.openInputStream(uri)
+            ?: throw IOException("Could not read the selected image.")
+        boundsStream.use { BitmapFactory.decodeStream(it, null, bounds) }
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+            throw IOException("The selected file is not a supported image.")
+        }
+        var sampleSize = 1
+        while (maxOf(bounds.outWidth, bounds.outHeight) / sampleSize > 1280) sampleSize *= 2
+        val options = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+        val bitmap = contentResolver.openInputStream(uri)?.use {
+            BitmapFactory.decodeStream(it, null, options)
+        } ?: throw IOException("Could not decode the selected image.")
+        val output = ByteArrayOutputStream()
+        var quality = 82
+        do {
+            output.reset()
+            bitmap.compress(Bitmap.CompressFormat.JPEG, quality, output)
+            quality -= 12
+        } while (output.size() > 2_000_000 && quality >= 46)
+        bitmap.recycle()
+        if (output.size() > 2_000_000) {
+            throw IOException("Choose a smaller image (maximum 2 MB after compression).")
+        }
+        return "data:image/jpeg;base64,${Base64.encodeToString(output.toByteArray(), Base64.NO_WRAP)}"
     }
 
     private fun clearAuthentication() {
@@ -747,16 +1029,16 @@ class MainActivity : Activity() {
                 COLOR_PRIMARY = Color.rgb(192, 132, 252)
             }
             else -> {
-                COLOR_BACKGROUND = Color.rgb(7, 10, 19)
-                COLOR_INPUT = Color.rgb(15, 21, 37)
-                COLOR_BUTTON = Color.rgb(31, 40, 59)
-                COLOR_BORDER = Color.rgb(54, 68, 96)
-                COLOR_GLASS = Color.argb(175, 18, 24, 38)
-                COLOR_GLASS_USER = Color.argb(168, 24, 42, 64)
-                COLOR_GLASS_BORDER = Color.argb(48, 255, 255, 255)
-                COLOR_TEXT = Color.rgb(239, 244, 255)
-                COLOR_MUTED = Color.rgb(157, 171, 198)
-                COLOR_PRIMARY = Color.rgb(137, 200, 255)
+                COLOR_BACKGROUND = Color.rgb(20, 20, 19)
+                COLOR_INPUT = Color.rgb(36, 35, 32)
+                COLOR_BUTTON = Color.rgb(36, 35, 32)
+                COLOR_BORDER = Color.rgb(61, 59, 54)
+                COLOR_GLASS = Color.rgb(28, 27, 25)
+                COLOR_GLASS_USER = Color.rgb(36, 35, 32)
+                COLOR_GLASS_BORDER = Color.argb(20, 255, 255, 255)
+                COLOR_TEXT = Color.rgb(242, 240, 235)
+                COLOR_MUTED = Color.rgb(167, 164, 155)
+                COLOR_PRIMARY = Color.rgb(126, 201, 209)
             }
         }
         COLOR_ORB_ACCENT = COLOR_PRIMARY
@@ -777,7 +1059,10 @@ class MainActivity : Activity() {
                         val message = storedMessages.getJSONObject(messageIndex)
                         val messageRole = message.optString("role")
                         if (messageRole == "user" || messageRole == "assistant") {
-                            messages.add(ChatMessage(messageRole, message.optString("content")))
+                            val messageContent = message.opt("content")
+                            if (messageContent is String || messageContent is JSONArray) {
+                                messages.add(ChatMessage(messageRole, messageContent))
+                            }
                         }
                     }
                     sessions.add(
@@ -848,7 +1133,10 @@ class MainActivity : Activity() {
                             val message = storedMessages.getJSONObject(messageIndex)
                             val role = message.optString("role")
                             if (role == "user" || role == "assistant") {
-                                messages.add(ChatMessage(role, message.optString("content")))
+                                val messageContent = message.opt("content")
+                                if (messageContent is String || messageContent is JSONArray) {
+                                    messages.add(ChatMessage(role, messageContent))
+                                }
                             }
                         }
                         sessions.add(
@@ -942,39 +1230,40 @@ class MainActivity : Activity() {
         }
 
     private inner class OmniOrbView(context: Context) : View(context) {
-
-        // Pre-allocated paints — never recreated in onDraw
-        private val haloPaint    = Paint(Paint.ANTI_ALIAS_FLAG)
-        private val midGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-        private val corePaint    = Paint(Paint.ANTI_ALIAS_FLAG)
-        private val boltPaint    = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND
+        private val meshRows = 48
+        private val meshColumns = 96
+        private val palette = intArrayOf(
+            Color.rgb(174, 101, 255),
+            Color.rgb(91, 139, 255),
+            Color.rgb(65, 204, 255),
+            Color.rgb(91, 161, 255),
+            Color.rgb(187, 105, 255)
+        )
+        private val meshPaints = Array(palette.size * 3) { index ->
+            Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                strokeCap = Paint.Cap.ROUND
+                color = palette[index / 3]
+                alpha = when (index % 3) {
+                    0 -> 96
+                    1 -> 170
+                    else -> 238
+                }
+                strokeWidth = dp(if (index % 3 == 2) 1.35f else if (index % 3 == 1) 1.1f else 0.9f)
+            }
         }
-        private val boltGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND
+        private val meshPoints = Array(meshPaints.size) {
+            FloatArray((meshRows + 1) * (meshColumns + 1) * 2)
         }
-        private val shellPaint   = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND
-        }
-        private val clipPaint    = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
-        }
-
-        // Geometry
-        private var cx = 0f; private var cy = 0f; private var R = 0f
-        private var lastTheme = 0
-
-        // Pre-allocated Path pool — reused each frame
-        private val boltPaths = Array(18) { Path() }
-        private val shellPath = Path()
-
-        // Seeded RNG for stable bolt shapes that only reseed on phase tick
-        private val rng = java.util.Random(42L)
-        private var lastSeed = 0L
-
-        // Animation state
-        private var phase = 0f          // 0..2π breath cycle
-        private var sparkPhase = 0f     // faster spark flicker
+        private val meshCounts = IntArray(meshPaints.size)
+        private val ambientPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val orbClipPath = Path()
+        private var cx = 0f
+        private var cy = 0f
+        private var radius = 0f
+        private var clipRadius = 0f
+        private var phase = 0f
+        private var sparkPhase = 0f
         private var touchBoost = 0f
         private var responding = false
 
@@ -994,174 +1283,94 @@ class MainActivity : Activity() {
         }
 
         init {
-            contentDescription = "Omni AI energy core"
+            contentDescription = "OmniGPT animated plasma mesh"
             isClickable = true
-            setLayerType(LAYER_TYPE_SOFTWARE, null)
+            setBackgroundColor(Color.TRANSPARENT)
         }
 
         fun setResponding(active: Boolean) {
             if (responding == active) return
             responding = active
-            contentDescription = if (active) "Omni is generating a response" else "Omni AI energy core"
+            contentDescription = if (active) "OmniGPT plasma mesh is active" else "OmniGPT animated plasma mesh"
             invalidate()
-        }
-
-        private fun rebuildShaders() {
-            val p = COLOR_PRIMARY
-            val r = Color.red(p); val g = Color.green(p); val b = Color.blue(p)
-            // Deep blue outer halo — fades fully to transparent
-            haloPaint.shader = RadialGradient(
-                cx, cy, R * 2.8f,
-                intArrayOf(
-                    Color.argb(130, r, g, b),
-                    Color.argb(70,  r / 3, g / 3, minOf(255, b + 40)),
-                    Color.argb(28,  r / 4, g / 4, b / 2),
-                    Color.TRANSPARENT
-                ),
-                floatArrayOf(0f, 0.35f, 0.68f, 1f),
-                Shader.TileMode.CLAMP
-            )
-            // Tighter plasma mid-glow
-            midGlowPaint.shader = RadialGradient(
-                cx, cy, R * 1.6f,
-                intArrayOf(
-                    Color.argb(180, minOf(255, r + 60), minOf(255, g + 60), 255),
-                    Color.argb(90,  r, g, b),
-                    Color.TRANSPARENT
-                ),
-                floatArrayOf(0f, 0.5f, 1f),
-                Shader.TileMode.CLAMP
-            )
-            // White-hot core → cyan → transparent (no hard edge)
-            corePaint.shader = RadialGradient(
-                cx, cy, R * 1.05f,
-                intArrayOf(
-                    Color.argb(255, 255, 255, 255),
-                    Color.argb(255, 220, 248, 255),
-                    Color.argb(230, minOf(255, r + 80), minOf(255, g + 80), 255),
-                    Color.argb(140, r, g, b),
-                    Color.argb(0,   0, 0, 0)
-                ),
-                floatArrayOf(0f, 0.12f, 0.38f, 0.72f, 1f),
-                Shader.TileMode.CLAMP
-            )
-            // Bolt glow (wide, soft)
-            boltGlowPaint.color = Color.argb(55, minOf(255, r + 80), minOf(255, g + 80), 255)
-            boltGlowPaint.strokeWidth = R * 0.11f
-            // Bolt core (sharp, bright)
-            boltPaint.color = Color.argb(230, 200, 240, 255)
-            boltPaint.strokeWidth = R * 0.028f
-            // Shell stroke
-            shellPaint.color = Color.argb(80, minOf(255, r + 60), minOf(255, g + 60), 255)
-            shellPaint.strokeWidth = R * 0.022f
-            // Circular DST_IN clip — keeps all drawing inside orb bounds
-            clipPaint.shader = RadialGradient(
-                cx, cy, R * 2.8f,
-                intArrayOf(Color.BLACK, Color.BLACK, Color.TRANSPARENT),
-                floatArrayOf(0f, 0.82f, 1f),
-                Shader.TileMode.CLAMP
-            )
-            lastTheme = p
         }
 
         override fun onSizeChanged(w: Int, h: Int, oldW: Int, oldH: Int) {
             super.onSizeChanged(w, h, oldW, oldH)
-            cx = w / 2f; cy = h / 2f; R = minOf(w, h) * 0.32f
-            rebuildShaders()
-        }
-
-        /**
-         * Build a jagged lightning bolt from (x0,y0) toward (tx,ty) with [segs] recursive
-         * midpoint-displacement segments. Uses [rng] — caller must seed before use.
-         */
-        private fun buildBolt(path: Path, x0: Float, y0: Float, tx: Float, ty: Float, segs: Int) {
-            path.rewind()
-            // Flatten into a point list via midpoint displacement
-            val pts = mutableListOf(x0, y0, tx, ty)
-            repeat(segs) {
-                val next = mutableListOf<Float>()
-                var i = 0
-                while (i < pts.size - 2) {
-                    val mx = (pts[i] + pts[i + 2]) / 2f + (rng.nextFloat() - 0.5f) * R * 0.38f
-                    val my = (pts[i + 1] + pts[i + 3]) / 2f + (rng.nextFloat() - 0.5f) * R * 0.38f
-                    next.add(pts[i]); next.add(pts[i + 1])
-                    next.add(mx);     next.add(my)
-                    i += 2
-                }
-                next.add(pts.last() - 1); next.add(pts.last())
-                pts.clear(); pts.addAll(next)
-            }
-            path.moveTo(pts[0], pts[1])
-            var i = 2
-            while (i < pts.size - 1) { path.lineTo(pts[i], pts[i + 1]); i += 2 }
+            cx = w / 2f
+            cy = h / 2f
+            radius = minOf(w, h) * 0.29f
+            clipRadius = minOf(w, h) * 0.49f
+            orbClipPath.reset()
+            orbClipPath.addCircle(cx, cy, clipRadius, Path.Direction.CW)
+            ambientPaint.shader = RadialGradient(
+                cx,
+                cy,
+                clipRadius,
+                intArrayOf(Color.argb(26, 49, 166, 255), Color.argb(12, 118, 89, 255), Color.TRANSPARENT),
+                floatArrayOf(0f, 0.68f, 1f),
+                Shader.TileMode.CLAMP
+            )
         }
 
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
-            if (lastTheme != COLOR_PRIMARY) rebuildShaders()
-
             val breath = 0.5f + Math.sin(phase.toDouble()).toFloat() * 0.5f
-            val activeMod = if (responding) 0.07f else 0f
-            val scale = 0.95f + breath * 0.05f + touchBoost * 0.08f + activeMod
-
+            val scale = 0.97f + breath * 0.025f + touchBoost * 0.025f +
+                (if (responding) 0.035f else 0f)
+            val waveStrength = 1f + (if (responding) 0.25f else 0f)
+            meshCounts.fill(0)
             canvas.save()
+            canvas.clipPath(orbClipPath)
             canvas.scale(scale, scale, cx, cy)
+            canvas.drawCircle(cx, cy, clipRadius, ambientPaint)
 
-            // Layer 1 — deep blue outer halo
-            canvas.drawCircle(cx, cy, R * 2.8f, haloPaint)
-            // Layer 1b — tighter plasma mid-glow
-            canvas.drawCircle(cx, cy, R * 1.6f, midGlowPaint)
+            val time = phase + sparkPhase * 0.32f
+            val touchWave = touchBoost * 0.08f
+            for (row in 0..meshRows) {
+                val latitude = -1.42 + row * (2.84 / meshRows)
+                val cosLatitude = Math.cos(latitude).toFloat()
+                val sinLatitude = Math.sin(latitude).toFloat()
+                for (column in 0..meshColumns) {
+                    val longitude = -Math.PI / 2.0 + column * (Math.PI / meshColumns)
+                    val sinLongitude = Math.sin(longitude).toFloat()
+                    val cosLongitude = Math.cos(longitude).toFloat()
+                    val depth = cosLatitude * cosLongitude
+                    if (depth < -0.025f) continue
 
-            // Layer 2 — irregular plasma shell (wobbly circle of short line segments)
-            shellPath.rewind()
-            val shellSegs = 64
-            val shellSeed = (phase * 3f).toLong()
-            if (shellSeed != lastSeed) { rng.setSeed(shellSeed); lastSeed = shellSeed }
-            for (i in 0..shellSegs) {
-                val a = i.toDouble() / shellSegs * 2.0 * Math.PI
-                val wobble = 1f + (rng.nextFloat() - 0.5f) * 0.22f +
-                    Math.sin(a * 5.0 + sparkPhase.toDouble()).toFloat() * 0.08f
-                val rad = R * wobble
-                val x = cx + Math.cos(a).toFloat() * rad
-                val y = cy + Math.sin(a).toFloat() * rad
-                if (i == 0) shellPath.moveTo(x, y) else shellPath.lineTo(x, y)
-            }
-            shellPath.close()
-            canvas.drawPath(shellPath, shellPaint)
-
-            // Layer 3 — lightning bolts radiating from core outward
-            val boltCount = if (responding) 18 else 12
-            val boltSeed = (sparkPhase * 2.5f).toLong()
-            rng.setSeed(boltSeed)
-            val speedMod = if (responding) 1.6f else 1f
-            for (i in 0 until boltCount) {
-                val baseAngle = i.toDouble() * 2.0 * Math.PI / boltCount
-                val jitter = (rng.nextFloat() - 0.5f) * 0.55f
-                val angle = baseAngle + jitter + sparkPhase * 0.18f * speedMod
-                // Start near core centre with small random offset
-                val startR = R * (0.08f + rng.nextFloat() * 0.18f)
-                val x0 = cx + Math.cos(angle).toFloat() * startR
-                val y0 = cy + Math.sin(angle).toFloat() * startR
-                // End at shell surface with length variation
-                val endR = R * (0.72f + rng.nextFloat() * 0.52f)
-                val tx = cx + Math.cos(angle).toFloat() * endR
-                val ty = cy + Math.sin(angle).toFloat() * endR
-                val path = boltPaths[i % boltPaths.size]
-                buildBolt(path, x0, y0, tx, ty, 3)
-                // Glow pass then sharp pass
-                val alpha = (140 + breath * 90 + touchBoost * 50).toInt().coerceAtMost(255)
-                boltGlowPaint.alpha = (alpha * 0.45f).toInt()
-                canvas.drawPath(path, boltGlowPaint)
-                boltPaint.alpha = alpha
-                canvas.drawPath(path, boltPaint)
+                    val waveA = Math.sin(longitude * 2.15 + time) *
+                        Math.cos(latitude * 1.55 - time * 0.28)
+                    val waveB = Math.sin(latitude * 3.2 - time * 0.72) *
+                        Math.cos(longitude * 1.3 + time * 0.34)
+                    val waveC = Math.sin((longitude + latitude) * 2.55 + sparkPhase) * 0.42
+                    val displacement = ((waveA * 0.12 + waveB * 0.095 + waveC * 0.045) *
+                        waveStrength + touchWave).toFloat()
+                    val surfaceScale = 1f + displacement
+                    val surfaceX = cosLatitude * sinLongitude * surfaceScale
+                    val surfaceY = sinLatitude * surfaceScale + displacement * 0.42f + depth * 0.1f
+                    val x = cx + surfaceX * radius * 1.08f
+                    val y = cy + surfaceY * radius * 0.95f
+                    val horizontalHue = ((surfaceX + 1f) * 2f).toInt().coerceIn(0, palette.lastIndex)
+                    val hue = when {
+                        surfaceY > 0.38f -> if (surfaceX < 0f) 0 else palette.lastIndex
+                        surfaceY < -0.34f -> 2
+                        else -> horizontalHue
+                    }
+                    val brightness = if (depth > 0.58f) 2 else if (depth > 0.18f) 1 else 0
+                    val bucket = hue * 3 + brightness
+                    val offset = meshCounts[bucket]
+                    meshPoints[bucket][offset] = x
+                    meshPoints[bucket][offset + 1] = y
+                    meshCounts[bucket] = offset + 2
+                }
             }
 
-            // Layer 4 — white-hot luminous core (drawn on top so bolts appear to emanate from it)
-            canvas.drawCircle(cx, cy, R, corePaint)
-
-            // Clip mask — DST_IN erases anything outside the orb's circular boundary
-            canvas.drawCircle(cx, cy, R * 2.8f, clipPaint)
-
+            for (index in meshPoints.indices) {
+                val pointCount = meshCounts[index]
+                if (pointCount > 0) {
+                    canvas.drawPoints(meshPoints[index], 0, pointCount, meshPaints[index])
+                }
+            }
             canvas.restore()
         }
 
@@ -1341,17 +1550,18 @@ class MainActivity : Activity() {
         private const val KEY_SESSIONS = "chat_sessions"
         private const val KEY_ACTIVE_SESSION = "active_session_id"
         private const val REQUEST_EXPORT = 101
-        private var COLOR_BACKGROUND = Color.rgb(7, 10, 19)
-        private var COLOR_INPUT = Color.rgb(15, 21, 37)
-        private var COLOR_BUTTON = Color.rgb(31, 40, 59)
-        private var COLOR_BORDER = Color.rgb(54, 68, 96)
-        private var COLOR_GLASS = Color.argb(175, 18, 24, 38)
-        private var COLOR_GLASS_USER = Color.argb(168, 24, 42, 64)
-        private var COLOR_GLASS_BORDER = Color.argb(48, 255, 255, 255)
+        private const val REQUEST_IMAGE = 102
+        private var COLOR_BACKGROUND = Color.rgb(20, 20, 19)
+        private var COLOR_INPUT = Color.rgb(36, 35, 32)
+        private var COLOR_BUTTON = Color.rgb(36, 35, 32)
+        private var COLOR_BORDER = Color.rgb(61, 59, 54)
+        private var COLOR_GLASS = Color.rgb(28, 27, 25)
+        private var COLOR_GLASS_USER = Color.rgb(36, 35, 32)
+        private var COLOR_GLASS_BORDER = Color.argb(20, 255, 255, 255)
         private var COLOR_ORB_ACCENT = Color.rgb(122, 206, 255)
-        private var COLOR_TEXT = Color.rgb(239, 244, 255)
-        private var COLOR_MUTED = Color.rgb(157, 171, 198)
-        private var COLOR_PRIMARY = Color.rgb(137, 200, 255)
+        private var COLOR_TEXT = Color.rgb(242, 240, 235)
+        private var COLOR_MUTED = Color.rgb(167, 164, 155)
+        private var COLOR_PRIMARY = Color.rgb(126, 201, 209)
         private var COLOR_ERROR = Color.rgb(255, 151, 137)
     }
 }

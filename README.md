@@ -23,16 +23,43 @@ session settings.
 - Start and revisit named conversations; recent messages and rolling summaries
   help manage chat context.
 - Attach images, use voice input, and copy or export responses as Markdown.
+- Open substantial code and document responses as interactive artifacts.
 - Choose from ten themes and use built-in prompt suggestions and chat controls.
 - Review usage statistics and adjust session limits and assistant settings as
   an administrator.
 - Use the companion Android app in `android/`.
 
 The model and upstream API endpoint are fixed by the server, not selectable in
-the browser. Browser chat requests use a 450-token output limit. Usage metrics,
-session enforcement counters, and server-side session sync are held in memory
-and reset when the service restarts; browser history is stored client-side.
-Administrators bypass user session caps.
+the browser. Fast and Deep response modes request 450 and 900 output tokens,
+respectively, subject to server and session limits. Usage metrics, session
+enforcement counters, and server-side session sync are held in memory and reset
+when the service restarts; browser history is stored client-side. Administrators
+bypass user session caps.
+
+## Recent UI upgrades
+
+### Web app (`static/index.html`)
+
+- Editorial sign-in hero with a glassmorphic workspace badge, responsive
+  “Welcome back” hierarchy, and an animated cyan-to-amber aurora name treatment.
+- Tonal dark surfaces, a centered 70-character reading measure, and an
+  editorial serif / sans-serif / monospace type hierarchy.
+- Inline artifact cards open a responsive split-screen drawer with Preview and
+  Code views, copy and download actions, and version selection. HTML previews
+  run in a sandboxed iframe; Markdown and flowchart artifacts use safe local
+  renderers.
+- Collapsible response-status pills, a floating composer with Fast / Deep mode
+  and Send / Stop control, plus a collapsible history and Projects sidebar with
+  pinned project instructions.
+
+### Android client (`MainActivity.kt`)
+
+- Transparent, animated dotted 3D plasma mesh orb in cyan, blue, and violet,
+  with a contained ambient glow and touch / response reactivity.
+- Tonal chat surfaces, collapsible response-status pills, image attachments, and
+  a bottom-sheet artifact viewer with Preview and Code views.
+- Existing authentication, session synchronization, theme switching, and
+  streaming chat endpoints remain in use.
 
 ## Run locally
 
@@ -115,22 +142,20 @@ pytest --cov=app --cov-fail-under=80
 
 ## Android companion app
 
-The Android client is in [`android/`](android/). Its custom `OmniOrbView`
-renders a J.A.R.V.I.S.-inspired plasma orb with layered glow, animated
-lightning, and theme-reactive colors. See the [Android README](android/README.md)
-for server configuration, build, and install instructions.
+The Android client is in [`android/`](android/). See the
+[Android README](android/README.md) for server configuration, build, and install
+instructions.
 
-Run the Android checks and build a debug APK from the Android directory:
+### CI and release APK
 
-```sh
-cd android
-./gradlew lint testDebugUnitTest assembleDebug
-```
+The [Android debug APK workflow](.github/workflows/android-apk.yml) runs on
+Android changes or manual dispatch. It runs Android lint and unit tests, builds
+`app-debug.apk`, and uploads it as the `omnigpt-android-debug-apk` Actions
+artifact (retained for 14 days). The workflow uploads an Actions artifact; it
+does not publish GitHub releases automatically.
 
-The APK is written to
-`android/app/build/outputs/apk/debug/app-debug.apk`. The
-[Android GitHub Actions workflow](.github/workflows/android-apk.yml) builds and
-uploads a debug APK artifact for Android changes.
+The existing [`v1.0` release](https://github.com/KishanGollamudi/OmniGPT/releases/tag/v1.0)
+separately includes the downloadable [`app-debug.apk`](https://github.com/KishanGollamudi/OmniGPT/releases/download/v1.0/app-debug.apk).
 
 ## Repository layout
 
