@@ -351,7 +351,7 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(8), dp(6), dp(8), dp(6))
             background = rounded(COLOR_GLASS, COLOR_GLASS_BORDER, 22)
-            elevation = dp(7)
+            elevation = dp(7).toFloat()
         }
         applyImeInsets(composer)
         val composerRow = LinearLayout(this).apply {
@@ -516,11 +516,12 @@ class MainActivity : Activity() {
             }
 
             mainHandler.post {
-                assistantMessage.content = responseText.toString()
+                val finalResponse = responseText.toString()
                 if (failure != null) {
-                    assistantMessage.content += "\n\n**Error:** $failure"
+                    assistantMessage.content = "$finalResponse\n\n**Error:** $failure"
                     statusView?.text = failure
                 } else {
+                    assistantMessage.content = finalResponse
                     statusView?.text = "Ready"
                 }
                 updatedSummary?.let { session.summary = it }
