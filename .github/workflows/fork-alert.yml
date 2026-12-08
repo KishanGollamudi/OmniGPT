@@ -1,0 +1,35 @@
+name: Fork and contribution alerts
+
+on:
+  fork:
+  issues:
+    types: [opened]
+  pull_request:
+    types: [opened]
+
+permissions:
+  contents: read
+
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Log repository activity
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          EVENT_ACTION: ${{ github.event.action }}
+          ACTOR: ${{ github.actor }}
+          REPOSITORY: ${{ github.repository }}
+          FORK_REPOSITORY: ${{ github.event.forkee.full_name }}
+        run: |
+          {
+            printf '## Repository activity alert\n\n'
+            printf '* Event: `%s` (`%s`)\n' "$EVENT_NAME" "$EVENT_ACTION"
+            printf '* Actor: `%s`\n' "$ACTOR"
+            printf '* Repository: `%s`\n' "$REPOSITORY"
+            if [ -n "$FORK_REPOSITORY" ]; then
+              printf '* New fork: `%s`\n' "$FORK_REPOSITORY"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+          printf 'Repository event %s (%s) by %s on %s\n' \
+            "$EVENT_NAME" "$EVENT_ACTION" "$ACTOR" "$REPOSITORY"

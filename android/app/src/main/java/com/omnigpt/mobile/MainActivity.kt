@@ -1,6 +1,7 @@
 package com.omnigpt.mobile
 
 import android.animation.ValueAnimator
+import android.Manifest
 import android.app.Activity
 import android.app.AlertDialog
 import android.app.Dialog
@@ -8,6 +9,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.graphics.Canvas
 import android.graphics.Color
@@ -24,6 +26,9 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
 import android.util.Base64
 import android.text.InputType
 import android.view.Gravity
@@ -81,8 +86,13 @@ class MainActivity : Activity() {
     private var responseOrbView: OmniOrbView? = null
     private var promptInput: EditText? = null
     private var sendButton: Button? = null
+    private var micButton: Button? = null
     private var attachmentStatusView: TextView? = null
+    private var voiceStatusView: TextView? = null
     private var attachedImageDataUrl: String? = null
+    private var speechRecognizer: SpeechRecognizer? = null
+    private var listeningForSpeech = false
+    private var voiceStatusMessage = ""
     private var sessionSpinner: Spinner? = null
     private var newSessionButton: Button? = null
     private var conversationContent: LinearLayout? = null
@@ -286,9 +296,12 @@ class MainActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(8), dp(4), dp(8), dp(8))
-            background = rounded(COLOR_GLASS, COLOR_GLASS_BORDER, 18)
+            background = rounded(COLOR_GLASS, COLOR_GLASS_BORDER, 24)
         }
-        val spinner = Spinner(this)
+        val spinner = Spinner(this).apply {
+            background = null
+            setPadding(dp(10), 0, dp(10), 0)
+        }
         sessionSpinner = spinner
         historyRow.addView(spinner, LinearLayout.LayoutParams(0, dp(44), 1f))
         val newSession = actionButton("+ New").apply {
@@ -368,6 +381,17 @@ class MainActivity : Activity() {
         composerRow.addView(attach, LinearLayout.LayoutParams(dp(42), dp(42)).apply {
             marginEnd = dp(4)
         })
+        val microphone = actionButton("🎙").apply {
+            minWidth = dp(40)
+            setPadding(0, 0, 0, 0)
+            contentDescription = "Start voice input"
+            setOnClickListener { toggleVoiceInput() }
+        }
+        micButton = microphone
+        updateMicButton(listeningForSpeech)
+        composerRow.addView(microphone, LinearLayout.LayoutParams(dp(42), dp(42)).apply {
+            marginEnd = dp(6)
+        })
         val input = EditText(this).apply {
             hint = "Ask anything—write, learn, plan, or solve…"
             setHintTextColor(COLOR_MUTED)
@@ -392,6 +416,12 @@ class MainActivity : Activity() {
             setPadding(dp(8), dp(4), dp(8), 0)
         }
         composer.addView(attachmentStatusView, matchWidth())
+        voiceStatusView = text("", 10, COLOR_MUTED).apply {
+            visibility = View.GONE
+            setPadding(dp(8), dp(4), dp(8), 0)
+        }
+        composer.addView(voiceStatusView, matchWidth())
+        showVoiceStatus(voiceStatusMessage)
         root.addView(composer, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.WRAP_CONTENT
@@ -651,9 +681,26 @@ class MainActivity : Activity() {
                     gravity = Gravity.CENTER
                     setPadding(0, dp(4), 0, 0)
                 }, matchWidth())
-                hero.addView(suggestionCard("Explain a complex topic simply"), matchWidth())
-                hero.addView(suggestionCard("Brainstorm ideas for a project"), matchWidth())
-                hero.addView(suggestionCard("Summarize or improve some writing"), matchWidth())
+                val suggestions = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    setPadding(dp(4), dp(6), dp(4), dp(6))
+                }
+                listOf(
+                    "Explain a complex topic simply",
+                    "Brainstorm ideas for a project",
+                    "Summarize or improve some writing"
+                ).forEach { label ->
+                    suggestions.addView(suggestionCard(label), LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                    ).apply { marginEnd = dp(8) })
+                }
+                val suggestionScroll = android.widget.HorizontalScrollView(this).apply {
+                    isHorizontalScrollBarEnabled = false
+                    clipToPadding = false
+                    addView(suggestions)
+                }
+                hero.addView(suggestionScroll, matchWidth())
                 content.addView(hero, LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT
@@ -910,6 +957,162 @@ class MainActivity : Activity() {
             type = "image/*"
         }
         startActivityForResult(intent, REQUEST_IMAGE)
+    }
+
+    private fun toggleVoiceInput() {
+        val activeRecognizer = speechRecognizer
+        if (activeRecognizer != null) {
+            if (listeningForSpeech) {
+                listeningForSpeech = false
+                updateMicButton(false)
+                showVoiceStatus("Finishing voice input…")
+                activeRecognizer.stopListening()
+            } else {
+                activeRecognizer.cancel()
+                finishVoiceRecognition("Voice input cancelled.")
+            }
+            return
+        }
+        if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+            showVoiceStatus("Voice input is unavailable on this device.")
+            return
+        }
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            showVoiceStatus("Allow microphone access to use voice input.")
+            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQUEST_RECORD_AUDIO)
+            return
+        }
+        startVoiceRecognition()
+    }
+
+    private fun startVoiceRecognition() {
+        if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+            showVoiceStatus("Voice input is unavailable on this device.")
+            return
+        }
+        try {
+            val recognizer = SpeechRecognizer.createSpeechRecognizer(this)
+            speechRecognizer = recognizer
+            recognizer.setRecognitionListener(object : RecognitionListener {
+                override fun onReadyForSpeech(params: Bundle?) {
+                    showVoiceStatus("Listening…")
+                }
+
+                override fun onBeginningOfSpeech() {
+                    showVoiceStatus("Listening…")
+                }
+
+                override fun onRmsChanged(rmsdB: Float) = Unit
+                override fun onBufferReceived(buffer: ByteArray?) = Unit
+
+                override fun onEndOfSpeech() {
+                    listeningForSpeech = false
+                    updateMicButton(false)
+                    showVoiceStatus("Transcribing…")
+                }
+
+                override fun onError(error: Int) {
+                    finishVoiceRecognition(voiceRecognitionError(error))
+                }
+
+                override fun onResults(results: Bundle?) {
+                    val transcript = results
+                        ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                        ?.firstOrNull()
+                        ?.trim()
+                    if (!transcript.isNullOrBlank()) {
+                        val input = promptInput
+                        if (input != null) {
+                            val currentText = input.text.toString().trimEnd()
+                            input.setText(if (currentText.isBlank()) transcript else "$currentText $transcript")
+                            input.setSelection(input.text.length)
+                        }
+                        finishVoiceRecognition("Voice input added.")
+                    } else {
+                        finishVoiceRecognition("No speech detected. Try again.")
+                    }
+                }
+
+                override fun onPartialResults(partialResults: Bundle?) {
+                    val partial = partialResults
+                        ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                        ?.firstOrNull()
+                    showVoiceStatus(if (partial.isNullOrBlank()) "Listening…" else "Listening · $partial")
+                }
+
+                override fun onEvent(eventType: Int, params: Bundle?) = Unit
+            })
+            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, java.util.Locale.getDefault().toLanguageTag())
+                putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+            }
+            recognizer.startListening(intent)
+            listeningForSpeech = true
+            updateMicButton(true)
+            showVoiceStatus("Listening…")
+        } catch (error: Exception) {
+            finishVoiceRecognition(error.message?.let { "Voice input failed: $it" } ?: "Voice input failed. Try again.")
+        }
+    }
+
+    private fun voiceRecognitionError(error: Int): String = when (error) {
+        SpeechRecognizer.ERROR_AUDIO -> "Microphone audio could not be captured."
+        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Microphone permission is required."
+        SpeechRecognizer.ERROR_NETWORK,
+        SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "Voice recognition needs a network connection."
+        SpeechRecognizer.ERROR_NO_MATCH,
+        SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "No speech detected. Try again."
+        else -> "Voice input failed. Try again."
+    }
+
+    private fun finishVoiceRecognition(message: String) {
+        listeningForSpeech = false
+        speechRecognizer?.destroy()
+        speechRecognizer = null
+        updateMicButton(false)
+        showVoiceStatus(message)
+    }
+
+    private fun updateMicButton(active: Boolean) {
+        micButton?.apply {
+            isSelected = active
+            contentDescription = if (active) "Stop voice input" else "Start voice input"
+            val fill = if (active) Color.argb(42, Color.red(COLOR_PRIMARY), Color.green(COLOR_PRIMARY), Color.blue(COLOR_PRIMARY))
+                else COLOR_BUTTON
+            val stroke = if (active) COLOR_PRIMARY else COLOR_GLASS_BORDER
+            background = android.graphics.drawable.RippleDrawable(
+                ColorStateList.valueOf(Color.argb(32, 255, 255, 255)),
+                rounded(fill, stroke, 24),
+                rounded(Color.WHITE, Color.WHITE, 24)
+            )
+            backgroundTintList = null
+            setTextColor(if (active) COLOR_PRIMARY else COLOR_TEXT)
+        }
+    }
+
+    private fun showVoiceStatus(message: String) {
+        voiceStatusMessage = message
+        voiceStatusView?.apply {
+            text = message
+            visibility = if (message.isBlank()) View.GONE else View.VISIBLE
+        }
+    }
+
+    @Deprecated("Use the activity result API for runtime permission handling.")
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode != REQUEST_RECORD_AUDIO) return
+        if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
+            startVoiceRecognition()
+        } else {
+            showVoiceStatus("Microphone permission denied. Enable it in Settings to use voice input.")
+        }
     }
 
     @Deprecated("Use the document picker result for Markdown export.")
@@ -1437,19 +1640,23 @@ class MainActivity : Activity() {
         LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(14), dp(12), dp(14), dp(12))
-            background = rounded(COLOR_GLASS, COLOR_GLASS_BORDER, 18)
-            addView(text(label, 14, COLOR_TEXT), matchWidth())
+            setPadding(dp(16), dp(11), dp(16), dp(11))
+            background = rounded(COLOR_GLASS, Color.argb(12, 255, 255, 255), 24)
+            addView(text(label, 13, COLOR_TEXT).apply {
+                maxWidth = dp(230)
+                maxLines = 2
+            }, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ))
             setOnClickListener {
                 promptInput?.setText(label)
                 promptInput?.requestFocus()
             }
             layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply {
-                topMargin = dp(8)
-            }
+            )
         }
 
     private fun editField(hintText: String, password: Boolean): EditText =
@@ -1472,9 +1679,15 @@ class MainActivity : Activity() {
             isAllCaps = false
             textSize = 13f
             setTextColor(if (primary) Color.rgb(7, 15, 28) else COLOR_TEXT)
-            backgroundTintList = ColorStateList.valueOf(
-                if (primary) COLOR_PRIMARY else COLOR_BUTTON
+            val fill = if (primary) COLOR_PRIMARY else COLOR_BUTTON
+            val stroke = if (primary) fill else COLOR_GLASS_BORDER
+            background = android.graphics.drawable.RippleDrawable(
+                ColorStateList.valueOf(Color.argb(28, 255, 255, 255)),
+                rounded(fill, stroke, 24),
+                rounded(Color.WHITE, Color.WHITE, 24)
             )
+            backgroundTintList = null
+            stateListAnimator = null
             minHeight = dp(40)
             minimumHeight = dp(40)
             setPadding(dp(12), 0, dp(12), 0)
@@ -1546,6 +1759,9 @@ class MainActivity : Activity() {
     private fun dp(value: Float): Float = value * resources.displayMetrics.density
 
     override fun onDestroy() {
+        speechRecognizer?.cancel()
+        speechRecognizer?.destroy()
+        speechRecognizer = null
         worker.shutdownNow()
         super.onDestroy()
     }
@@ -1561,6 +1777,7 @@ class MainActivity : Activity() {
         private const val KEY_ACTIVE_SESSION = "active_session_id"
         private const val REQUEST_EXPORT = 101
         private const val REQUEST_IMAGE = 102
+        private const val REQUEST_RECORD_AUDIO = 103
         private var COLOR_BACKGROUND = Color.rgb(20, 20, 19)
         private var COLOR_INPUT = Color.rgb(36, 35, 32)
         private var COLOR_BUTTON = Color.rgb(36, 35, 32)

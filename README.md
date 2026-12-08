@@ -1,5 +1,7 @@
 # OmniGPT
 
+[![MIT License](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+
 OmniGPT is a browser-based AI assistant backed by a FastAPI service and Groq's
 `openai/gpt-oss-20b` model. The web app includes signed-token authentication,
 streaming chat, browser-based conversation history, rolling context summaries,
@@ -10,7 +12,7 @@ session settings.
 
 ### Sign-in page
 
-![OmniGPT sign-in page](docs/screenshots/web-login.png)
+![OmniGPT editorial sign-in page](docs/screenshots/web-login.png)
 
 ### Chat dashboard
 
@@ -140,6 +142,12 @@ ruff check .
 pytest --cov=app --cov-fail-under=80
 ```
 
+The separate secret-hygiene workflow scans repository changes and history for
+accidentally committed credentials. The fork/contribution alert workflow
+records repository forks and newly opened issues or pull requests in the GitHub
+Actions run summary; it does not execute contribution code or expose issue
+contents.
+
 ## Android companion app
 
 The Android client is in [`android/`](android/). See the
@@ -167,3 +175,13 @@ separately includes the downloadable [`app-debug.apk`](https://github.com/Kishan
 | `android/` | Android companion app. |
 | `docs/screenshots/` | README screenshots of the sign-in and chat pages. |
 | `render.yaml` | Render deployment Blueprint. |
+| `SECURITY.md` | Vulnerability reporting and secret-handling policy. |
+
+## License
+
+This project is distributed under the standard [MIT License](LICENSE).
+
+If you fork or copy this project, please consider crediting Kishan Gollamudi
+and reach out at [gnmskishan@gmail.com](mailto:gnmskishan@gmail.com) to share
+what you build. This is a community and attribution request, not an additional
+condition of, or change to, the MIT License.
