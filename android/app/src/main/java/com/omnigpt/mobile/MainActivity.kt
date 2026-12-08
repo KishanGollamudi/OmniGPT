@@ -32,6 +32,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
 import android.view.animation.DecelerateInterpolator
+import android.view.animation.LinearInterpolator
 import android.view.WindowManager
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -1231,8 +1232,8 @@ class MainActivity : Activity() {
         }
 
     private inner class OmniOrbView(context: Context) : View(context) {
-        private val meshRows = 48
-        private val meshColumns = 96
+        private val meshRows = 42
+        private val meshColumns = 72
         private val palette = intArrayOf(
             Color.rgb(174, 101, 255),
             Color.rgb(91, 139, 255),
@@ -1250,7 +1251,7 @@ class MainActivity : Activity() {
                     1 -> 170
                     else -> 238
                 }
-                strokeWidth = dp(if (index % 3 == 2) 1.35f else if (index % 3 == 1) 1.1f else 0.9f)
+                strokeWidth = dp(if (index % 3 == 2) 0.85f else if (index % 3 == 1) 0.7f else 0.55f)
             }
         }
         private val meshPoints = Array(meshPaints.size) {
@@ -1264,19 +1265,23 @@ class MainActivity : Activity() {
         private var radius = 0f
         private var clipRadius = 0f
         private var phase = 0f
-        private var sparkPhase = 0f
         private var touchBoost = 0f
+        private var responseBlend = 0f
         private var responding = false
 
-        private val breathAnimator = ValueAnimator.ofFloat(0f, (2.0 * Math.PI).toFloat()).apply {
-            duration = 3600
+        private val phaseAnimator = ValueAnimator.ofFloat(0f, (2.0 * Math.PI).toFloat()).apply {
+            duration = 12_000
             repeatCount = ValueAnimator.INFINITE; repeatMode = ValueAnimator.RESTART
+            interpolator = LinearInterpolator()
             addUpdateListener { phase = it.animatedValue as Float; invalidate() }
         }
-        private val sparkAnimator = ValueAnimator.ofFloat(0f, (2.0 * Math.PI).toFloat()).apply {
-            duration = 900
-            repeatCount = ValueAnimator.INFINITE; repeatMode = ValueAnimator.RESTART
-            addUpdateListener { sparkPhase = it.animatedValue as Float }
+        private val responseAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 420
+            interpolator = DecelerateInterpolator()
+            addUpdateListener {
+                responseBlend = it.animatedValue as Float
+                invalidate()
+            }
         }
         private val touchAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
             duration = 260; interpolator = DecelerateInterpolator()
@@ -1292,8 +1297,10 @@ class MainActivity : Activity() {
         fun setResponding(active: Boolean) {
             if (responding == active) return
             responding = active
+            responseAnimator.cancel()
+            responseAnimator.setFloatValues(responseBlend, if (active) 1f else 0f)
+            responseAnimator.start()
             contentDescription = if (active) "OmniGPT plasma mesh is active" else "OmniGPT animated plasma mesh"
-            invalidate()
         }
 
         override fun onSizeChanged(w: Int, h: Int, oldW: Int, oldH: Int) {
@@ -1318,15 +1325,15 @@ class MainActivity : Activity() {
             super.onDraw(canvas)
             val breath = 0.5f + Math.sin(phase.toDouble()).toFloat() * 0.5f
             val scale = 0.97f + breath * 0.025f + touchBoost * 0.025f +
-                (if (responding) 0.035f else 0f)
-            val waveStrength = 1f + (if (responding) 0.25f else 0f)
+                responseBlend * 0.035f
+            val waveStrength = 1f + responseBlend * 0.25f
             meshCounts.fill(0)
             canvas.save()
             canvas.clipPath(orbClipPath)
             canvas.scale(scale, scale, cx, cy)
             canvas.drawCircle(cx, cy, clipRadius, ambientPaint)
 
-            val time = phase + sparkPhase * 0.32f
+            val time = phase
             val touchWave = touchBoost * 0.08f
             for (row in 0..meshRows) {
                 val latitude = -1.42 + row * (2.84 / meshRows)
@@ -1340,10 +1347,10 @@ class MainActivity : Activity() {
                     if (depth < -0.025f) continue
 
                     val waveA = Math.sin(longitude * 2.15 + time) *
-                        Math.cos(latitude * 1.55 - time * 0.28)
-                    val waveB = Math.sin(latitude * 3.2 - time * 0.72) *
-                        Math.cos(longitude * 1.3 + time * 0.34)
-                    val waveC = Math.sin((longitude + latitude) * 2.55 + sparkPhase) * 0.42
+                        Math.cos(latitude * 1.55 - time)
+                    val waveB = Math.sin(latitude * 3.2 - time * 2.0) *
+                        Math.cos(longitude * 1.3 + time * 2.0)
+                    val waveC = Math.sin((longitude + latitude) * 2.55 + time * 3.0) * 0.42
                     val displacement = ((waveA * 0.12 + waveB * 0.095 + waveC * 0.045) *
                         waveStrength + touchWave).toFloat()
                     val surfaceScale = 1f + displacement
@@ -1394,20 +1401,22 @@ class MainActivity : Activity() {
 
         override fun onAttachedToWindow() {
             super.onAttachedToWindow()
-            if (visibility == View.VISIBLE) { breathAnimator.start(); sparkAnimator.start() }
+            if (visibility == View.VISIBLE && !phaseAnimator.isStarted) phaseAnimator.start()
         }
 
         override fun onDetachedFromWindow() {
-            breathAnimator.cancel(); sparkAnimator.cancel(); touchAnimator.cancel()
+            phaseAnimator.cancel()
+            responseAnimator.cancel()
+            touchAnimator.cancel()
             super.onDetachedFromWindow()
         }
 
         override fun onVisibilityChanged(changedView: View, visibility: Int) {
             super.onVisibilityChanged(changedView, visibility)
             if (visibility == View.VISIBLE && isAttachedToWindow) {
-                if (!breathAnimator.isStarted) { breathAnimator.start(); sparkAnimator.start() }
+                if (!phaseAnimator.isStarted) phaseAnimator.start()
             } else {
-                breathAnimator.cancel(); sparkAnimator.cancel()
+                phaseAnimator.cancel()
             }
         }
     }
