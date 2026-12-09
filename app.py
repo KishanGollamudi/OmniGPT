@@ -902,7 +902,6 @@ async def chat_stream(
                             selected_model = attempt_payload["model"]
                             selected_url = url
                             selected_headers = headers
-                            payload = attempt_payload
                             meta: dict[str, Any] = {"provider": provider, "model": selected_model}
                             if not meta_sent:
                                 meta["tokens_saved_est"] = tokens_saved
