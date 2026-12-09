@@ -1,3 +1,4 @@
+import asyncio
 import base64
 import hashlib
 import hmac
@@ -15,13 +16,50 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-# ==============================================================================
-# SERVER-LOCKED GROQ CONFIGURATION (Not exposed or overridable in the UI)
-# ==============================================================================
-LOCKED_ENDPOINT_URL = "https://api.groq.com/openai/v1"
-LOCKED_API_KEY = os.getenv("LLM_API_KEY", "").strip()
-LOCKED_MODEL = "openai/gpt-oss-20b"
-LOCKED_VISION_MODEL = "meta-llama/llama-4-scout-17b-16e-instruct"
+PROVIDER_CONFIGS: dict[str, dict[str, Any]] = {
+    "groq": {
+        "name": "Groq",
+        "endpoint": "https://api.groq.com/openai/v1",
+        "api_key": os.getenv("GROQ_API_KEY", "").strip() or os.getenv("LLM_API_KEY", "").strip(),
+        "model": os.getenv("GROQ_MODEL", "openai/gpt-oss-20b").strip(),
+        "vision_model": os.getenv("GROQ_VISION_MODEL", "qwen/qwen3.6-27b").strip(),
+    },
+    "gemini": {
+        "name": "Google AI Studio",
+        "endpoint": "https://generativelanguage.googleapis.com/v1beta/openai",
+        "api_key": os.getenv("GEMINI_API_KEY", "").strip(),
+        "model": os.getenv("GEMINI_MODEL", "gemini-4-hydrogen").strip(),
+        "vision_model": os.getenv("GEMINI_MODEL", "gemini-4-hydrogen").strip(),
+    },
+    "openrouter": {
+        "name": "OpenRouter",
+        "endpoint": "https://openrouter.ai/api/v1",
+        "api_key": os.getenv("OPENROUTER_API_KEY", "").strip(),
+        "model": os.getenv("OPENROUTER_MODEL", "openrouter/free").strip(),
+        "vision_model": os.getenv("OPENROUTER_MODEL", "openrouter/free").strip(),
+    },
+    "sambanova": {
+        "name": "SambaNova",
+        "endpoint": "https://api.sambanova.ai/v1",
+        "api_key": os.getenv("SAMBANOVA_API_KEY", "").strip(),
+        "model": os.getenv("SAMBANOVA_MODEL", "MiniMax-M3.1-Flash").strip(),
+        "vision_model": None,
+    },
+    "cerebras": {
+        "name": "Cerebras",
+        "endpoint": "https://api.cerebras.ai/v1",
+        "api_key": os.getenv("CEREBRAS_API_KEY", "").strip(),
+        "model": os.getenv("CEREBRAS_MODEL", "qwen-3.8-27b").strip(),
+        "vision_model": None,
+    },
+}
+PROVIDER_ORDER = ("groq", "cerebras", "sambanova", "gemini", "openrouter")
+PROVIDERS = {
+    provider: config
+    for provider, config in PROVIDER_CONFIGS.items()
+    if config["api_key"]
+}
+FIRST_TOKEN_TIMEOUT_SECONDS = float(os.getenv("FIRST_TOKEN_TIMEOUT_SECONDS", "30"))
 MAX_IMAGE_DATA_URL_LENGTH = 4 * 1024 * 1024
 ADMIN_USERNAME = os.getenv("ADMIN_USERNAME", "").strip()
 ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD", "")
@@ -94,6 +132,8 @@ class ChatRequest(BaseModel):
     messages: list[ChatMessage] = Field(default_factory=list)
     session_id: str | None = Field(default=None, min_length=1, max_length=128)
     summary: str = ""
+    provider: str = "auto"
+    model: str | None = None
     stream: bool = True
     max_tokens: int | None = Field(default=None, ge=1, le=8192)
     temperature: float | None = None
@@ -251,16 +291,36 @@ def normalize_chat_completions_url(raw_url: str | None) -> str:
     return f"{candidate}/v1/chat/completions"
 
 
-def build_upstream_headers() -> dict[str, str]:
+def build_upstream_headers(provider: str) -> dict[str, str]:
+    config = PROVIDERS[provider]
     headers: dict[str, str] = {
         "Content-Type": "application/json",
+        "Authorization": f"Bearer {config['api_key']}",
     }
-    if LOCKED_API_KEY:
-        headers["Authorization"] = f"Bearer {LOCKED_API_KEY}"
     return headers
 
 
-def build_windowed_payload(req: ChatRequest, stream: bool) -> tuple[dict[str, Any], int]:
+def provider_candidates(provider: str, has_image: bool) -> list[str]:
+    if provider != "auto" and provider not in PROVIDERS:
+        raise HTTPException(status_code=422, detail="Unknown or unavailable provider.")
+    eligible = [
+        name for name in PROVIDER_ORDER
+        if name in PROVIDERS and (not has_image or PROVIDERS[name]["vision_model"])
+    ]
+    if provider != "auto":
+        if provider not in eligible:
+            raise HTTPException(status_code=422, detail="Selected provider cannot process this request.")
+        return [provider]
+    if not eligible:
+        raise HTTPException(status_code=503, detail="No configured provider can process this request.")
+    return eligible
+
+
+def build_windowed_payload(
+    req: ChatRequest,
+    stream: bool,
+    provider: str,
+) -> tuple[dict[str, Any], int, bool]:
     clean_msgs: list[dict[str, Any]] = []
     for message in req.messages:
         content = normalize_message_content(message.content)
@@ -304,11 +364,19 @@ def build_windowed_payload(req: ChatRequest, stream: bool) -> tuple[dict[str, An
     has_image = any(
         isinstance(message["content"], list)
         and any(part.get("type") == "image_url" for part in message["content"])
-        for message in window
+        for message in clean_msgs
     )
 
+    candidates = provider_candidates(provider, has_image)
+    selected_provider = candidates[0]
+    if req.model and provider != "auto":
+        config = PROVIDERS[selected_provider]
+        if req.model not in {config["model"], config["vision_model"]}:
+            raise HTTPException(status_code=422, detail="Selected model is not configured for this provider.")
+
+    config = PROVIDERS[selected_provider]
     payload: dict[str, Any] = {
-        "model": LOCKED_VISION_MODEL if has_image else LOCKED_MODEL,
+        "model": config["vision_model"] if has_image else config["model"],
         "messages": messages,
         "stream": stream,
         "temperature": ACTIVE_TEMPERATURE,
@@ -320,7 +388,7 @@ def build_windowed_payload(req: ChatRequest, stream: bool) -> tuple[dict[str, An
 
     older_count = max(0, len(clean_msgs) - len(window))
     estimated_tokens_saved = older_count * 45
-    return payload, estimated_tokens_saved
+    return payload, estimated_tokens_saved, has_image
 
 
 def reserve_session_usage(
@@ -681,15 +749,38 @@ async def admin_usage(request: Request):
     }
 
 
+@app.get("/api/models")
+async def available_models(request: Request):
+    get_token_claims(request)
+    return {
+        "models": [
+            {"provider": "auto", "label": "Auto · failover", "model": None},
+            *[
+                {
+                    "provider": provider,
+                    "label": f"{config['name']} · {config['model']}",
+                    "model": config["model"],
+                    "vision_model": config["vision_model"],
+                    "text_only": config["vision_model"] is None,
+                }
+                for provider, config in PROVIDERS.items()
+            ],
+        ]
+    }
+
+
+def should_failover_status(status_code: int) -> bool:
+    return status_code in {404, 429} or status_code >= 500
+
+
 @app.post("/api/chat/sync")
 async def chat_sync(req: ChatRequest, request: Request):
     claims = get_token_claims(request)
     role = claims["role"]
     record_request(role)
     started_at = time.perf_counter()
-    url = normalize_chat_completions_url(LOCKED_ENDPOINT_URL)
-    headers = build_upstream_headers()
-    payload, tokens_saved = build_windowed_payload(req, stream=False)
+    payload, tokens_saved, has_image = build_windowed_payload(req, stream=False, provider=req.provider)
+    candidates = provider_candidates(req.provider, has_image)
     try:
         reservation = reserve_session_usage(req, role, payload)
     except HTTPException:
@@ -698,11 +789,38 @@ async def chat_sync(req: ChatRequest, request: Request):
 
     usage: dict[str, Any] | None = None
     summary_usage: dict[str, Any] | None = None
+    last_error = "No configured provider succeeded."
     try:
         async with httpx.AsyncClient(timeout=REQUEST_TIMEOUT_SECONDS) as client:
-            resp = await client.post(url, headers=headers, json=payload)
-            if resp.status_code >= 400:
-                raise HTTPException(status_code=resp.status_code, detail=resp.text[:500])
+            selected_provider = ""
+            selected_model = ""
+            selected_url = ""
+            selected_headers: dict[str, str] = {}
+            for provider in candidates:
+                config = PROVIDERS[provider]
+                url = normalize_chat_completions_url(config["endpoint"])
+                headers = build_upstream_headers(provider)
+                attempt_payload = dict(payload)
+                attempt_payload["model"] = config["vision_model"] if has_image else config["model"]
+                try:
+                    resp = await client.post(url, headers=headers, json=attempt_payload)
+                except (httpx.TimeoutException, httpx.NetworkError) as error:
+                    last_error = str(error)
+                    continue
+                if should_failover_status(resp.status_code):
+                    last_error = f"Upstream {resp.status_code}: {resp.text[:500]}"
+                    continue
+                if resp.status_code >= 400:
+                    raise HTTPException(status_code=resp.status_code, detail=resp.text[:500])
+                selected_provider = provider
+                selected_model = attempt_payload["model"]
+                selected_url = url
+                selected_headers = headers
+                payload = attempt_payload
+                break
+            else:
+                raise HTTPException(status_code=502, detail=f"All configured providers failed: {last_error}")
+
             data = resp.json()
             usage = data.get("usage") if isinstance(data.get("usage"), dict) else None
             reply = ((data.get("choices") or [{}])[0].get("message") or {}).get("content", "")
@@ -714,13 +832,15 @@ async def chat_sync(req: ChatRequest, request: Request):
                     for m in req.messages[:-RECENT_WINDOW_MESSAGES]
                 ]
                 updated_summary, summary_usage = await update_rolling_summary(
-                    client, url, headers, payload["model"], req.summary, older
+                    client, selected_url, selected_headers, selected_model, req.summary, older
                 )
 
         return {
             "reply": reply,
             "summary": updated_summary,
             "tokens_saved_est": tokens_saved,
+            "provider": selected_provider,
+            "model": selected_model,
         }
     finally:
         usages = [usage, summary_usage]
@@ -737,9 +857,8 @@ async def chat_stream(
     role = claims["role"]
     record_request(role)
     started_at = time.perf_counter()
-    url = normalize_chat_completions_url(LOCKED_ENDPOINT_URL)
-    headers = build_upstream_headers()
-    payload, tokens_saved = build_windowed_payload(req, stream=True)
+    payload, tokens_saved, has_image = build_windowed_payload(req, stream=True, provider=req.provider)
+    candidates = provider_candidates(req.provider, has_image)
     try:
         reservation = reserve_session_usage(req, role, payload)
     except HTTPException:
@@ -747,36 +866,97 @@ async def chat_stream(
         raise
 
     async def event_generator():
-        yield f"data: {json.dumps({'meta': {'tokens_saved_est': tokens_saved}})}\n\n"
         usage: dict[str, Any] | None = None
         summary_usage: dict[str, Any] | None = None
+        last_error = "No configured provider succeeded."
+        selected_provider = ""
+        selected_model = ""
+        selected_url = ""
+        selected_headers: dict[str, str] = {}
+        meta_sent = False
         try:
-            async with httpx.AsyncClient(timeout=REQUEST_TIMEOUT_SECONDS) as client:
-                async with client.stream("POST", url, headers=headers, json=payload) as resp:
-                    if resp.status_code >= 400:
-                        err_text = (await resp.aread()).decode("utf-8", errors="replace")[:500]
-                        yield f"data: {json.dumps({'error': f'Upstream {resp.status_code}: {err_text}'})}\n\n"
-                        return
+            stream_timeout = httpx.Timeout(
+                REQUEST_TIMEOUT_SECONDS,
+                connect=min(REQUEST_TIMEOUT_SECONDS, FIRST_TOKEN_TIMEOUT_SECONDS),
+            )
+            async with httpx.AsyncClient(timeout=stream_timeout) as client:
+                for provider in candidates:
+                    config = PROVIDERS[provider]
+                    url = normalize_chat_completions_url(config["endpoint"])
+                    headers = build_upstream_headers(provider)
+                    attempt_payload = dict(payload)
+                    attempt_payload["model"] = config["vision_model"] if has_image else config["model"]
+                    received_token = False
+                    try:
+                        async with client.stream("POST", url, headers=headers, json=attempt_payload) as resp:
+                            if should_failover_status(resp.status_code):
+                                err_text = (await resp.aread()).decode("utf-8", errors="replace")[:500]
+                                last_error = f"Upstream {resp.status_code}: {err_text}"
+                                continue
+                            if resp.status_code >= 400:
+                                err_text = (await resp.aread()).decode("utf-8", errors="replace")[:500]
+                                yield f"data: {json.dumps({'error': f'Upstream {resp.status_code}: {err_text}'})}\n\n"
+                                return
 
-                    async for line in resp.aiter_lines():
-                        if await request.is_disconnected():
-                            break
-                        if not line:
-                            continue
-                        if line.startswith("data: "):
-                            raw_chunk = line[6:].strip()
-                            if raw_chunk == "[DONE]":
-                                break
-                            try:
-                                parsed = json.loads(raw_chunk)
+                            selected_provider = provider
+                            selected_model = attempt_payload["model"]
+                            selected_url = url
+                            selected_headers = headers
+                            payload = attempt_payload
+                            meta: dict[str, Any] = {"provider": provider, "model": selected_model}
+                            if not meta_sent:
+                                meta["tokens_saved_est"] = tokens_saved
+                                meta_sent = True
+                            yield f"data: {json.dumps({'meta': meta})}\n\n"
+
+                            line_iterator = resp.aiter_lines().__aiter__()
+                            first_token_deadline = time.monotonic() + FIRST_TOKEN_TIMEOUT_SECONDS
+                            while True:
+                                if await request.is_disconnected():
+                                    return
+                                try:
+                                    if received_token:
+                                        line = await line_iterator.__anext__()
+                                    else:
+                                        remaining = first_token_deadline - time.monotonic()
+                                        if remaining <= 0:
+                                            raise httpx.ReadTimeout("Timed out waiting for the first response token.")
+                                        line = await asyncio.wait_for(line_iterator.__anext__(), timeout=remaining)
+                                except StopAsyncIteration:
+                                    break
+                                if not line or not line.startswith("data: "):
+                                    continue
+                                raw_chunk = line[6:].strip()
+                                if raw_chunk == "[DONE]":
+                                    break
+                                try:
+                                    parsed = json.loads(raw_chunk)
+                                except json.JSONDecodeError:
+                                    continue
                                 if isinstance(parsed.get("usage"), dict):
                                     usage = parsed["usage"]
                                 delta = (parsed.get("choices") or [{}])[0].get("delta") or {}
                                 token = delta.get("content")
                                 if token:
+                                    received_token = True
                                     yield f"data: {json.dumps({'token': token})}\n\n"
-                            except json.JSONDecodeError:
-                                continue
+
+                        if selected_provider:
+                            break
+                    except (httpx.TimeoutException, httpx.NetworkError, asyncio.TimeoutError) as error:
+                        last_error = str(error) or "Timed out waiting for the upstream response."
+                        if received_token:
+                            yield f"data: {json.dumps({'error': last_error})}\n\n"
+                            return
+                        selected_provider = ""
+                        selected_model = ""
+                        selected_url = ""
+                        selected_headers = {}
+                        continue
+
+                if not selected_provider:
+                    yield f"data: {json.dumps({'error': f'All configured providers failed: {last_error}'})}\n\n"
+                    return
 
                 updated_summary = req.summary
                 if len(req.messages) >= SUMMARY_TRIGGER_MESSAGES and RECENT_WINDOW_MESSAGES > 0:
@@ -785,7 +965,7 @@ async def chat_stream(
                         for m in req.messages[:-RECENT_WINDOW_MESSAGES]
                     ]
                     updated_summary, summary_usage = await update_rolling_summary(
-                        client, url, headers, payload["model"], req.summary, older
+                        client, selected_url, selected_headers, selected_model, req.summary, older
                     )
 
             usage_meta = combine_usage([usage, summary_usage]) or {

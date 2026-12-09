@@ -1101,6 +1101,9 @@
       color: var(--text-secondary);
       font: 10px var(--font-mono);
     }
+    .composer-provider {
+      max-width: 140px;
+    }
     .composer-image-input { display: none; }
     .image-preview {
       display: flex;
@@ -1389,6 +1392,9 @@
           rows="1"
           placeholder="Ask anything: coding, general questions, DevOps / SRE..."
         ></textarea>
+        <select id="providerSelect" class="composer-mode composer-provider" aria-label="Model provider">
+          <option value="auto">Auto · failover</option>
+        </select>
         <select id="chatMode" class="composer-mode" aria-label="Response mode">
           <option value="fast">Fast</option>
           <option value="deep">Deep</option>
@@ -1485,6 +1491,7 @@
     let pendingNewSession = false;
     let authToken = localStorage.getItem(STORAGE_KEYS.token) || "";
     let authRole = "";
+    let availableModels = [];
     let projects = loadProjects();
     let activeProjectId = localStorage.getItem("omnigpt_active_project") || projects[0].id;
     if (!projects.some(project => project.id === activeProjectId)) activeProjectId = projects[0].id;
@@ -1539,6 +1546,7 @@
     const voiceInputBtn = document.getElementById("voiceInputBtn");
     const voiceStatus = document.getElementById("voiceStatus");
     const chatMode = document.getElementById("chatMode");
+    const providerSelect = document.getElementById("providerSelect");
     const projectSelect = document.getElementById("projectSelect");
     const projectInstructions = document.getElementById("projectInstructions");
     const projectSaveStatus = document.getElementById("projectSaveStatus");
@@ -2150,6 +2158,9 @@
       appShell.classList.remove("hidden");
       roleBadge.textContent = role;
       adminBtn.classList.toggle("hidden", role !== "admin");
+      loadAvailableModels().catch(error => {
+        composerStatus.textContent = `Could not load model options: ${error.message}`;
+      });
       renderChat();
     }
 
@@ -2167,6 +2178,30 @@
       const headers = new Headers(options.headers || {});
       headers.set("Authorization", `Bearer ${authToken}`);
       return fetch(url, { ...options, headers });
+    }
+
+    async function loadAvailableModels() {
+      const response = await authenticatedFetch("/api/models");
+      if (response.status === 401) {
+        clearAuthentication();
+        throw new Error("Sign-in expired.");
+      }
+      if (!response.ok) throw new Error(`Request failed (HTTP ${response.status}).`);
+      const data = await response.json();
+      if (!Array.isArray(data.models)) throw new Error("The server returned an invalid model list.");
+      availableModels = data.models;
+      const previousProvider = providerSelect.value || "auto";
+      providerSelect.replaceChildren();
+      availableModels.forEach(model => {
+        const option = document.createElement("option");
+        option.value = model.provider;
+        option.textContent = model.label;
+        option.dataset.model = model.model || "";
+        providerSelect.appendChild(option);
+      });
+      providerSelect.value = availableModels.some(model => model.provider === previousProvider)
+        ? previousProvider
+        : "auto";
     }
 
     async function openAdmin() {
@@ -2896,6 +2931,8 @@
             session_id: activeSessionId,
             messages: conversationMessages,
             summary: rollingSummary,
+            provider: providerSelect.value || "auto",
+            model: availableModels.find(model => model.provider === providerSelect.value)?.model || null,
             stream: true,
             temperature: chatMode.value === "deep" ? 0.4 : 0.3,
             max_tokens: chatMode.value === "deep" ? 900 : 450
@@ -2939,6 +2976,9 @@
                 totalTokensSaved += json.meta.tokens_saved_est;
               }
               if (json.meta) {
+                if (json.meta.provider && json.meta.model) {
+                  composerStatus.textContent = `Using ${json.meta.provider} · ${json.meta.model}`;
+                }
                 const promptTokens = json.meta.prompt_tokens;
                 const completionTokens = json.meta.completion_tokens;
                 if (typeof promptTokens === "number" && promptTokens >= 0) sessionTokensUsed += promptTokens;
