@@ -3,6 +3,8 @@ package com.example
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.OmniGptApiClient
+import com.example.data.model.ChatMessage
+import com.example.data.model.MessageRole
 import com.example.data.model.SERVER_URL
 import com.example.data.model.StreamEvent
 import org.junit.Assert.assertEquals
@@ -69,6 +71,34 @@ class ExampleRobolectricTest {
                 client.buildEndpointUrl(base, OmniGptApiClient.ENDPOINT_CHAT_STREAM)?.toString()
             )
         }
+    }
+
+    @Test
+    fun `chat request matches backend message and provider schema including images`() {
+        val client = OmniGptApiClient()
+        val history = listOf(
+            ChatMessage(role = MessageRole.USER, content = "Earlier"),
+            ChatMessage(role = MessageRole.ASSISTANT, content = "Reply"),
+            ChatMessage(role = MessageRole.USER, content = "Describe this")
+        )
+        val payload = client.buildChatRequestPayload(
+            history,
+            "auto",
+            "data:image/png;base64,AAAA"
+        )
+
+        assertEquals(setOf("messages", "provider"), payload.keys().asSequence().toSet())
+        assertEquals("auto", payload.getString("provider"))
+        val messages = payload.getJSONArray("messages")
+        assertEquals("user", messages.getJSONObject(0).getString("role"))
+        assertEquals("Earlier", messages.getJSONObject(0).getString("content"))
+        val finalContent = messages.getJSONObject(2).getJSONArray("content")
+        assertEquals("text", finalContent.getJSONObject(0).getString("type"))
+        assertEquals("Describe this", finalContent.getJSONObject(0).getString("text"))
+        assertEquals(
+            "data:image/png;base64,AAAA",
+            finalContent.getJSONObject(1).getJSONObject("image_url").getString("url")
+        )
     }
 
     @Test
