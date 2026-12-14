@@ -54,7 +54,7 @@ data class ChatMessage(
 sealed interface StreamEvent {
     data class Metadata(val provider: String?, val model: String?) : StreamEvent
     data class Delta(val text: String) : StreamEvent
-    data class Error(val message: String) : StreamEvent
+    data class Error(val message: String, val unauthorized: Boolean = false) : StreamEvent
     data object Done : StreamEvent
 }
 

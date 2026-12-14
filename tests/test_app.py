@@ -94,6 +94,7 @@ class FakeStream:
 class FakeAsyncClient:
     def __init__(self, responses):
         self.responses = iter(responses)
+        self.last_request = None
 
     async def __aenter__(self):
         return self
@@ -102,9 +103,11 @@ class FakeAsyncClient:
         return None
 
     async def post(self, *_args, **_kwargs):
+        self.last_request = (_args, _kwargs)
         return next(self.responses)
 
     def stream(self, *_args, **_kwargs):
+        self.last_request = (_args, _kwargs)
         return FakeStream(next(self.responses))
 
 
@@ -324,7 +327,10 @@ def test_chat_sync_success_and_upstream_failure(client, monkeypatch):
     monkeypatch.setattr(service.httpx, "AsyncClient", lambda **_: FakeAsyncClient([response]))
     failed = client.post("/api/chat/sync", headers=auth_headers(), json=request)
     assert failed.status_code == 502
-    assert failed.json()["detail"] == "All configured providers failed: Upstream 503: unavailable"
+    assert failed.json()["detail"] == (
+        "All configured providers failed: groq "
+        "(https://upstream.test/v1/chat/completions) returned HTTP 503: unavailable"
+    )
 
 
 def test_chat_stream_emits_tokens_and_upstream_errors(client, monkeypatch):
@@ -344,7 +350,33 @@ def test_chat_stream_emits_tokens_and_upstream_errors(client, monkeypatch):
     response = FakeResponse(status_code=503, text="unavailable")
     monkeypatch.setattr(service.httpx, "AsyncClient", lambda **_: FakeAsyncClient([response]))
     failed = client.post("/api/chat", headers=auth_headers(), json=request)
-    assert '"error": "All configured providers failed: Upstream 503: unavailable"' in failed.text
+    assert (
+        '"error": "POST /api/chat: All configured providers failed: groq '
+        '(https://upstream.test/v1/chat/completions) returned HTTP 503: unavailable"'
+    ) in failed.text
+
+
+def test_android_chat_contract_uses_backend_route_and_multimodal_message(client, monkeypatch):
+    image = "data:image/png;base64,AAAA"
+    request = {
+        "provider": "auto",
+        "messages": [
+            {"role": "user", "content": [
+                {"type": "text", "text": "Describe this"},
+                {"type": "image_url", "image_url": {"url": image}},
+            ]},
+        ],
+    }
+    upstream = FakeAsyncClient([FakeResponse(lines=["data: [DONE]"])])
+    monkeypatch.setattr(service.httpx, "AsyncClient", lambda **_: upstream)
+
+    response = client.post("/api/chat", headers=auth_headers(), json=request)
+
+    assert response.status_code == 200
+    assert upstream.last_request[0][0] == "POST"
+    sent = upstream.last_request[1]["json"]
+    assert sent["messages"][-1]["content"][-1]["image_url"]["url"] == image
+    assert client.post("/api/chat/stream", headers=auth_headers(), json=request).status_code == 404
 
 
 def test_chat_limit_and_sse_failure_paths(client, monkeypatch):
@@ -364,4 +396,4 @@ def test_chat_limit_and_sse_failure_paths(client, monkeypatch):
     monkeypatch.setattr(service.httpx, "AsyncClient", lambda **_: BrokenAsyncClient([]))
     request["session_id"] = "broken"
     failed = client.post("/api/chat", headers=auth_headers(), json=request)
-    assert '"error": "network unavailable"' in failed.text
+    assert '"error": "POST /api/chat: network unavailable"' in failed.text

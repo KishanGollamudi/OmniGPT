@@ -174,7 +174,7 @@ class OmniGptViewModel(application: Application) : AndroidViewModel(application)
                 }
 
                 is ApiResult.Unauthorized -> {
-                    handleSessionExpired()
+                    handleSessionExpired(check.message)
                 }
 
                 is ApiResult.Failure -> {
@@ -326,7 +326,7 @@ class OmniGptViewModel(application: Application) : AndroidViewModel(application)
                 }
 
                 is ApiResult.Unauthorized -> {
-                    handleSessionExpired()
+                    handleSessionExpired(result.message)
                 }
 
                 is ApiResult.Failure -> {
@@ -497,8 +497,8 @@ class OmniGptViewModel(application: Application) : AndroidViewModel(application)
 
                     is StreamEvent.Error -> {
                         sentenceBuffer.reset()
-                        if (event.message == "UNAUTHORIZED") {
-                            handleSessionExpired()
+                        if (event.unauthorized) {
+                            handleSessionExpired(event.message)
                         } else {
                             updateAssistantMessage(assistantId) { msg ->
                                 msg.copy(
@@ -554,7 +554,9 @@ class OmniGptViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    private suspend fun handleSessionExpired() {
+    private suspend fun handleSessionExpired(
+        message: String = "Session expired. Please sign in again."
+    ) {
         activeStreamJob?.cancel()
         activeStreamJob = null
         voiceController.stopSpeaking()
@@ -566,7 +568,7 @@ class OmniGptViewModel(application: Application) : AndroidViewModel(application)
                 authPhase = AuthPhase.Unauthenticated,
                 isStreaming = false,
                 isLoadingProviders = false,
-                loginError = "Session expired. Please sign in again."
+                loginError = message
             )
         }
     }

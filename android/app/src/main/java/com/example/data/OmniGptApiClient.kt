@@ -45,7 +45,7 @@ class OmniGptApiClient {
         const val ENDPOINT_LOGIN = "/api/auth/login"
         const val ENDPOINT_ME = "/api/auth/me"
         const val ENDPOINT_MODELS = "/api/models"
-        const val ENDPOINT_CHAT_STREAM = "/api/chat/stream"
+        const val ENDPOINT_CHAT_STREAM = "/api/chat"
     }
 
     fun normalizeAndValidateServerUrl(rawUrl: String): String? {
@@ -114,7 +114,7 @@ class OmniGptApiClient {
                     val serverDetail = extractErrorMessage(bodyString)
                         ?: response.message.takeIf { it.isNotBlank() }
                         ?: "Request failed"
-                    val formattedError = "HTTP ${response.code}: $serverDetail"
+                    val formattedError = formatHttpError("POST", ENDPOINT_LOGIN, response.code, serverDetail)
                     return@withContext if (response.code == 401 || response.code == 403) {
                         ApiResult.Unauthorized(formattedError)
                     } else {
@@ -181,13 +181,22 @@ class OmniGptApiClient {
                 val bodyString = response.body?.string().orEmpty()
                 if (response.code == 401 || response.code == 403) {
                     return@withContext ApiResult.Unauthorized(
-                        extractErrorMessage(bodyString) ?: "Session expired."
+                        formatHttpError(
+                            "GET",
+                            ENDPOINT_ME,
+                            response.code,
+                            extractErrorMessage(bodyString) ?: "Session expired."
+                        )
                     )
                 }
                 if (!response.isSuccessful) {
                     return@withContext ApiResult.Failure(
-                        extractErrorMessage(bodyString)
-                            ?: "Could not verify session (HTTP ${response.code})."
+                        formatHttpError(
+                            "GET",
+                            ENDPOINT_ME,
+                            response.code,
+                            extractErrorMessage(bodyString) ?: "Could not verify session."
+                        )
                     )
                 }
 
@@ -230,12 +239,23 @@ class OmniGptApiClient {
             standardClient.newCall(request).execute().use { response ->
                 val bodyString = response.body?.string().orEmpty()
                 if (response.code == 401 || response.code == 403) {
-                    return@withContext ApiResult.Unauthorized("Session expired.")
+                    return@withContext ApiResult.Unauthorized(
+                        formatHttpError(
+                            "GET",
+                            ENDPOINT_MODELS,
+                            response.code,
+                            extractErrorMessage(bodyString) ?: "Session expired."
+                        )
+                    )
                 }
                 if (!response.isSuccessful) {
                     return@withContext ApiResult.Failure(
-                        extractErrorMessage(bodyString)
-                            ?: "Failed to load providers (HTTP ${response.code})."
+                        formatHttpError(
+                            "GET",
+                            ENDPOINT_MODELS,
+                            response.code,
+                            extractErrorMessage(bodyString) ?: "Failed to load providers."
+                        )
                     )
                 }
 
@@ -264,23 +284,7 @@ class OmniGptApiClient {
             return@callbackFlow
         }
 
-        val messagesArray = JSONArray()
-        for (msg in history) {
-            val roleStr = if (msg.role == MessageRole.USER) "user" else "assistant"
-            val item = JSONObject().apply {
-                put("role", roleStr)
-                put("content", msg.content)
-            }
-            messagesArray.put(item)
-        }
-
-        val requestPayload = JSONObject().apply {
-            put("messages", messagesArray)
-            put("provider", providerId.ifBlank { "auto" })
-            if (!imageDataUrl.isNullOrBlank()) {
-                put("image", imageDataUrl)
-            }
-        }
+        val requestPayload = buildChatRequestPayload(history, providerId, imageDataUrl)
 
         val request = Request.Builder()
             .url(url)
@@ -300,14 +304,29 @@ class OmniGptApiClient {
         try {
             call.execute().use { response ->
                 if (response.code == 401 || response.code == 403) {
-                    trySend(StreamEvent.Error("UNAUTHORIZED"))
+                    trySend(
+                        StreamEvent.Error(
+                            formatHttpError(
+                                "POST",
+                                ENDPOINT_CHAT_STREAM,
+                                response.code,
+                                extractErrorMessage(response.body?.string().orEmpty())
+                                    ?: "Session expired."
+                            ),
+                            unauthorized = true
+                        )
+                    )
                     close()
                     return@callbackFlow
                 }
                 if (!response.isSuccessful) {
                     val errBody = response.body?.string().orEmpty()
-                    val msg = extractErrorMessage(errBody)
-                        ?: "Request failed (HTTP ${response.code})."
+                    val msg = formatHttpError(
+                        "POST",
+                        ENDPOINT_CHAT_STREAM,
+                        response.code,
+                        extractErrorMessage(errBody) ?: "Request failed."
+                    )
                     trySend(StreamEvent.Error(msg))
                     close()
                     return@callbackFlow
@@ -339,55 +358,7 @@ class OmniGptApiClient {
                         return
                     }
 
-                    val json = parseJsonObjectOrNull(payload)
-                    if (json != null) {
-                        val jsonType = json.optNonBlankString("type")?.lowercase()
-                            ?: json.optNonBlankString("event")?.lowercase()
-
-                        // Check error event
-                        val errMsg = json.optNonBlankString("error")
-                            ?: if (eventType == "error" || jsonType == "error") {
-                                json.optNonBlankString("message")
-                                    ?: json.optNonBlankString("detail")
-                                    ?: "Provider returned an error."
-                            } else null
-                        if (errMsg != null) {
-                            trySend(StreamEvent.Error(errMsg))
-                            return
-                        }
-
-                        // Check metadata event or embedded provider/model fields
-                        val metaProvider = json.optNonBlankString("provider")
-                            ?: json.optNonBlankString("provider_name")
-                            ?: json.optJSONObject("meta")?.optNonBlankString("provider")
-                            ?: json.optJSONObject("metadata")?.optNonBlankString("provider")
-                        val metaModel = json.optNonBlankString("model")
-                            ?: json.optNonBlankString("model_name")
-                            ?: json.optJSONObject("meta")?.optNonBlankString("model")
-                            ?: json.optJSONObject("metadata")?.optNonBlankString("model")
-
-                        if (metaProvider != null || metaModel != null) {
-                            trySend(StreamEvent.Metadata(metaProvider, metaModel))
-                        }
-
-                        if (eventType == "done" || jsonType == "done" || json.optBoolean("done", false)) {
-                            trySend(StreamEvent.Done)
-                            return
-                        }
-
-                        // Extract text chunk from standard FastAPI or OpenAI SSE shapes
-                        val chunk = extractDeltaText(json)
-                        if (!chunk.isNullOrEmpty()) {
-                            trySend(StreamEvent.Delta(chunk))
-                        }
-                    } else {
-                        // Raw non-JSON SSE text payload
-                        if (eventType == "error") {
-                            trySend(StreamEvent.Error(payload))
-                        } else if (eventType != "meta" && eventType != "metadata" && eventType != "ping") {
-                            trySend(StreamEvent.Delta(payload))
-                        }
-                    }
+                    parseChatStreamEvent(payload, eventType).forEach { trySend(it) }
                 }
 
                 while (!source.exhausted()) {
@@ -432,7 +403,83 @@ class OmniGptApiClient {
         }
     }.flowOn(Dispatchers.IO)
 
-    private fun parseProvidersResponse(body: String): List<ProviderOption> {
+    internal fun buildChatRequestPayload(
+        history: List<ChatMessage>,
+        providerId: String,
+        imageDataUrl: String?
+    ): JSONObject {
+        val messagesArray = JSONArray()
+        history.forEachIndexed { index, msg ->
+            val roleStr = if (msg.role == MessageRole.USER) "user" else "assistant"
+            val content: Any = if (
+                index == history.lastIndex &&
+                msg.role == MessageRole.USER &&
+                !imageDataUrl.isNullOrBlank()
+            ) {
+                JSONArray()
+                    .put(JSONObject().put("type", "text").put("text", msg.content))
+                    .put(
+                        JSONObject()
+                            .put("type", "image_url")
+                            .put("image_url", JSONObject().put("url", imageDataUrl))
+                    )
+            } else {
+                msg.content
+            }
+            messagesArray.put(
+                JSONObject()
+                    .put("role", roleStr)
+                    .put("content", content)
+            )
+        }
+
+        return JSONObject()
+            .put("messages", messagesArray)
+            .put("provider", providerId.ifBlank { "auto" })
+    }
+
+    internal fun parseChatStreamEvent(payload: String, eventType: String? = null): List<StreamEvent> {
+        if (payload == "[DONE]") return listOf(StreamEvent.Done)
+        val json = parseJsonObjectOrNull(payload)
+        if (json == null) {
+            return if (eventType == "error") listOf(StreamEvent.Error(payload))
+            else if (eventType !in setOf("meta", "metadata", "ping")) listOf(StreamEvent.Delta(payload))
+            else emptyList()
+        }
+
+        val jsonType = json.optNonBlankString("type")?.lowercase()
+            ?: json.optNonBlankString("event")?.lowercase()
+        val error = json.optNonBlankString("error")
+            ?: if (eventType == "error" || jsonType == "error") {
+                json.optNonBlankString("message")
+                    ?: json.optNonBlankString("detail")
+                    ?: "Provider returned an error."
+            } else null
+        if (error != null) return listOf(StreamEvent.Error(error))
+
+        val events = mutableListOf<StreamEvent>()
+        val metadata = json.optJSONObject("meta") ?: json.optJSONObject("metadata")
+        val provider = json.optNonBlankString("provider")
+            ?: json.optNonBlankString("provider_name")
+            ?: metadata?.optNonBlankString("provider")
+        val model = json.optNonBlankString("model")
+            ?: json.optNonBlankString("model_name")
+            ?: metadata?.optNonBlankString("model")
+        if (provider != null || model != null) {
+            events.add(StreamEvent.Metadata(provider, model))
+        }
+
+        if (eventType == "done" || jsonType == "done" || json.optBoolean("done", false)) {
+            events.add(StreamEvent.Done)
+            return events
+        }
+
+        val chunk = extractDeltaText(json)
+        if (!chunk.isNullOrEmpty()) events.add(StreamEvent.Delta(chunk))
+        return events
+    }
+
+    internal fun parseProvidersResponse(body: String): List<ProviderOption> {
         val result = mutableListOf(ProviderOption.AutoFailover)
         val seenIds = mutableSetOf("auto")
         val trimmed = body.trim()
@@ -568,10 +615,15 @@ class OmniGptApiClient {
         return null
     }
 
-    private fun extractErrorMessage(body: String): String? {
+    internal fun extractErrorMessage(body: String): String? {
         val json = parseJsonObjectOrNull(body) ?: return body.trim().take(180).takeIf { it.isNotBlank() }
         val detail = json.opt("detail")
         if (detail is String && detail.isNotBlank()) return detail
+        if (detail is JSONObject) {
+            return detail.optNonBlankString("message")
+                ?: detail.optNonBlankString("detail")
+                ?: detail.optNonBlankString("code")
+        }
         if (detail is JSONArray && detail.length() > 0) {
             val first = detail.optJSONObject(0)
             val msg = first?.optNonBlankString("msg")
@@ -580,6 +632,9 @@ class OmniGptApiClient {
         return json.optNonBlankString("error")
             ?: json.optNonBlankString("message")
     }
+
+    internal fun formatHttpError(method: String, endpoint: String, status: Int, detail: String): String =
+        "$method $endpoint (HTTP $status): $detail"
 
     private fun parseJsonObjectOrNull(raw: String): JSONObject? {
         val t = raw.trim()

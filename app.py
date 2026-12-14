@@ -773,6 +773,10 @@ def should_failover_status(status_code: int) -> bool:
     return status_code in {404, 429} or status_code >= 500
 
 
+def describe_upstream_failure(provider: str, url: str, status_code: int, detail: str) -> str:
+    return f"{provider} ({url}) returned HTTP {status_code}: {detail}"
+
+
 @app.post("/api/chat/sync")
 async def chat_sync(req: ChatRequest, request: Request):
     claims = get_token_claims(request)
@@ -805,13 +809,20 @@ async def chat_sync(req: ChatRequest, request: Request):
                 try:
                     resp = await client.post(url, headers=headers, json=attempt_payload)
                 except (httpx.TimeoutException, httpx.NetworkError) as error:
-                    last_error = str(error)
+                    last_error = f"{provider} ({url}) request failed: {str(error) or 'network error'}"
                     continue
                 if should_failover_status(resp.status_code):
-                    last_error = f"Upstream {resp.status_code}: {resp.text[:500]}"
+                    last_error = describe_upstream_failure(
+                        provider, url, resp.status_code, resp.text[:500]
+                    )
                     continue
                 if resp.status_code >= 400:
-                    raise HTTPException(status_code=resp.status_code, detail=resp.text[:500])
+                    raise HTTPException(
+                        status_code=resp.status_code,
+                        detail=describe_upstream_failure(
+                            provider, url, resp.status_code, resp.text[:500]
+                        ),
+                    )
                 selected_provider = provider
                 selected_model = attempt_payload["model"]
                 selected_url = url
@@ -819,7 +830,10 @@ async def chat_sync(req: ChatRequest, request: Request):
                 payload = attempt_payload
                 break
             else:
-                raise HTTPException(status_code=502, detail=f"All configured providers failed: {last_error}")
+                raise HTTPException(
+                    status_code=502,
+                    detail=f"All configured providers failed: {last_error}",
+                )
 
             data = resp.json()
             usage = data.get("usage") if isinstance(data.get("usage"), dict) else None
@@ -891,11 +905,16 @@ async def chat_stream(
                         async with client.stream("POST", url, headers=headers, json=attempt_payload) as resp:
                             if should_failover_status(resp.status_code):
                                 err_text = (await resp.aread()).decode("utf-8", errors="replace")[:500]
-                                last_error = f"Upstream {resp.status_code}: {err_text}"
+                                last_error = describe_upstream_failure(
+                                    provider, url, resp.status_code, err_text
+                                )
                                 continue
                             if resp.status_code >= 400:
                                 err_text = (await resp.aread()).decode("utf-8", errors="replace")[:500]
-                                yield f"data: {json.dumps({'error': f'Upstream {resp.status_code}: {err_text}'})}\n\n"
+                                detail = describe_upstream_failure(
+                                    provider, url, resp.status_code, err_text
+                                )
+                                yield f"data: {json.dumps({'error': f'POST /api/chat: {detail}'})}\n\n"
                                 return
 
                             selected_provider = provider
@@ -943,9 +962,12 @@ async def chat_stream(
                         if selected_provider:
                             break
                     except (httpx.TimeoutException, httpx.NetworkError, TimeoutError) as error:
-                        last_error = str(error) or "Timed out waiting for the upstream response."
+                        last_error = (
+                            f"{provider} ({url}) request failed: "
+                            f"{str(error) or 'Timed out waiting for the upstream response.'}"
+                        )
                         if received_token:
-                            yield f"data: {json.dumps({'error': last_error})}\n\n"
+                            yield f"data: {json.dumps({'error': f'POST /api/chat: {last_error}'})}\n\n"
                             return
                         selected_provider = ""
                         selected_model = ""
@@ -954,7 +976,7 @@ async def chat_stream(
                         continue
 
                 if not selected_provider:
-                    yield f"data: {json.dumps({'error': f'All configured providers failed: {last_error}'})}\n\n"
+                    yield f"data: {json.dumps({'error': f'POST /api/chat: All configured providers failed: {last_error}'})}\n\n"
                     return
 
                 updated_summary = req.summary
@@ -973,7 +995,7 @@ async def chat_stream(
             }
             yield f"data: {json.dumps({'done': True, 'summary': updated_summary, 'meta': usage_meta})}\n\n"
         except Exception as exc:  # noqa: BLE001 - Surface failures as SSE error events.
-            yield f"data: {json.dumps({'error': str(exc)})}\n\n"
+            yield f"data: {json.dumps({'error': f'POST /api/chat: {exc!s}'})}\n\n"
         finally:
             usages = [usage, summary_usage]
             settle_session_usage(reservation, usages)
