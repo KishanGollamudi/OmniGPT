@@ -12,18 +12,18 @@ class ApiEndpointTest {
     fun `validate server url enforces https and strips stray paths`() {
         val client = OmniGptApiClient()
         assertEquals(
-            "https://omnigpt-flgo.onrender.com",
-            client.normalizeAndValidateServerUrl("https://omnigpt-flgo.onrender.com/")
+            "https://omnigpt-flqo.onrender.com",
+            client.normalizeAndValidateServerUrl("https://omnigpt-flqo.onrender.com/")
         )
         assertEquals(
-            "https://omnigpt-flgo.onrender.com",
-            client.normalizeAndValidateServerUrl("https://omnigpt-flgo.onrender.com/api")
+            "https://omnigpt-flqo.onrender.com",
+            client.normalizeAndValidateServerUrl("https://omnigpt-flqo.onrender.com/api")
         )
         assertEquals(
-            "https://omnigpt-flgo.onrender.com",
-            client.normalizeAndValidateServerUrl("omnigpt-flgo.onrender.com")
+            "https://omnigpt-flqo.onrender.com",
+            client.normalizeAndValidateServerUrl("omnigpt-flqo.onrender.com")
         )
-        assertNull(client.normalizeAndValidateServerUrl("http://omnigpt-flgo.onrender.com"))
+        assertNull(client.normalizeAndValidateServerUrl("http://omnigpt-flqo.onrender.com"))
         assertNull(client.normalizeAndValidateServerUrl("not a url"))
     }
 
@@ -38,19 +38,19 @@ class ApiEndpointTest {
         )
         for (base in messyBases) {
             assertEquals(
-                "https://omnigpt-flgo.onrender.com/api/auth/login",
+                "https://omnigpt-flqo.onrender.com/api/auth/login",
                 client.buildEndpointUrl(base, OmniGptApiClient.ENDPOINT_LOGIN)?.toString()
             )
             assertEquals(
-                "https://omnigpt-flgo.onrender.com/api/auth/me",
+                "https://omnigpt-flqo.onrender.com/api/auth/me",
                 client.buildEndpointUrl(base, OmniGptApiClient.ENDPOINT_ME)?.toString()
             )
             assertEquals(
-                "https://omnigpt-flgo.onrender.com/api/models",
+                "https://omnigpt-flqo.onrender.com/api/models",
                 client.buildEndpointUrl(base, OmniGptApiClient.ENDPOINT_MODELS)?.toString()
             )
             assertEquals(
-                "https://omnigpt-flgo.onrender.com/api/chat/stream",
+                "https://omnigpt-flqo.onrender.com/api/chat/stream",
                 client.buildEndpointUrl(base, OmniGptApiClient.ENDPOINT_CHAT_STREAM)?.toString()
             )
         }
