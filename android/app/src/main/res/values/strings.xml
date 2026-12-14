@@ -1,0 +1,74 @@
+<resources>
+    <string name="app_name">Arthur AI</string>
+    <string name="tagline">Unified AI Workspace</string>
+    <string name="polaris_icon_description">Arthur AI Polaris North Star emblem</string>
+
+    <!-- Auth / Login -->
+    <string name="login_subtitle">Sign in with your Arthur AI admin credentials</string>
+    <string name="label_admin_username">Admin Username</string>
+    <string name="placeholder_admin_username">Enter admin username</string>
+    <string name="label_password">Password</string>
+    <string name="placeholder_password">Enter password</string>
+    <string name="label_server_url">Server URL</string>
+    <string name="placeholder_server_url">https://omnigpt-flgo.onrender.com</string>
+    <string name="action_sign_in">Sign In</string>
+    <string name="signing_in">Signing in…</string>
+    <string name="verifying_session">Restoring session…</string>
+    <string name="toggle_password_visibility">Toggle password visibility</string>
+    <string name="reset_default_url">Reset default</string>
+    <string name="server_url_helper">HTTPS endpoint for your FastAPI backend</string>
+
+    <!-- Validation & Errors -->
+    <string name="error_empty_credentials">Please enter both Admin Username and Password.</string>
+    <string name="error_invalid_server_url">Enter a valid HTTPS server URL.</string>
+    <string name="error_session_expired">Session expired. Please sign in again.</string>
+    <string name="error_network_generic">Unable to reach the server. Check your connection and Server URL.</string>
+    <string name="error_camera_permission_denied">Camera permission is required to capture a photo.</string>
+    <string name="error_image_processing">Could not process the selected image.</string>
+
+    <!-- Chat Screen -->
+    <string name="action_new_chat">New Chat</string>
+    <string name="action_menu">More options</string>
+    <string name="action_logout">Log out</string>
+    <string name="action_refresh_models">Refresh providers</string>
+    <string name="action_copy">Copy</string>
+    <string name="action_copied">Copied</string>
+    <string name="action_share">Share</string>
+    <string name="action_send">Send message</string>
+    <string name="action_stop">Stop streaming</string>
+    <string name="action_attach_image">Attach image</string>
+    <string name="action_remove_attachment">Remove attached image</string>
+    <string name="action_choose_gallery">Photo Library</string>
+    <string name="action_take_photo">Camera</string>
+    <string name="attach_sheet_title">Attach Vision Image</string>
+    <string name="composer_placeholder">Ask Arthur AI anything…</string>
+    <string name="provider_auto_label">Auto · Failover</string>
+    <string name="provider_selector_description">Select AI provider</string>
+    <string name="streaming_indicator">Streaming…</string>
+    <string name="attached_image_description">Attached image preview</string>
+    <string name="message_image_description">User uploaded image</string>
+    <string name="share_chooser_title">Share Arthur AI response</string>
+    <string name="empty_chat_title">Ready when you are</string>
+    <string name="empty_chat_subtitle">Route prompts across your live providers with automatic failover, vision analysis, and real-time streaming.</string>
+    <string name="signed_in_as">Signed in as %1$s</string>
+    <string name="prompt_chip_summarize">Explain quantum entanglement simply</string>
+    <string name="prompt_chip_code">Write a FastAPI SSE endpoint in Python</string>
+    <string name="prompt_chip_compare">Compare tradeoffs of SQLite vs Postgres</string>
+
+    <!-- Arthur Orb & Voice Companion -->
+    <string name="mode_orb">Orb</string>
+    <string name="mode_chat">Chat</string>
+    <string name="orb_content_description">Interactive 3D Arthur AI particle orb. Drag to rotate in 3D, tap to toggle voice listening, or long press to interrupt speech.</string>
+    <string name="orb_state_idle">Idle · Tap orb to speak</string>
+    <string name="orb_state_listening">Listening…</string>
+    <string name="orb_state_thinking">Thinking &amp; routing…</string>
+    <string name="orb_state_speaking">Speaking · Long-press to stop</string>
+    <string name="orb_idle_hint">Drag to rotate the 3D sphere, tap to speak, or switch to Chat anytime.</string>
+    <string name="action_toggle_voice_on">Voice reply enabled</string>
+    <string name="action_toggle_voice_off">Voice reply muted</string>
+    <string name="action_start_listening">Start voice listening</string>
+    <string name="action_stop_listening">Stop voice listening</string>
+    <string name="action_toggle_keyboard">Toggle text input</string>
+    <string name="error_mic_permission_denied">Microphone permission is required for voice conversations.</string>
+    <string name="error_speech_unavailable">Speech recognition is not available on this device.</string>
+</resources>

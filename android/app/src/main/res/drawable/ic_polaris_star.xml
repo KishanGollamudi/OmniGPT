@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Subtle outer orbital compass ring -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M12,4.6 A7.4,7.4 0 0,1 19.4,12 A7.4,7.4 0 0,1 12,19.4 A7.4,7.4 0 0,1 4.6,12 A7.4,7.4 0 0,1 12,4.6 Z"
+        android:strokeWidth="0.9"
+        android:strokeAlpha="0.35"
+        android:strokeColor="#5E9EFF" />
+    <!-- Secondary diagonal rays -->
+    <path
+        android:fillColor="#5E9EFF"
+        android:fillAlpha="0.55"
+        android:pathData="M12,12 L15.6,8.4 L13.1,12 L15.6,15.6 L12,13.1 L8.4,15.6 L10.9,12 L8.4,8.4 L12,10.9 Z" />
+    <!-- Primary four-pointed North Star (Polaris) -->
+    <path
+        android:fillColor="#F3F4F6"
+        android:pathData="M12,1.5 L13.7,10.3 L22.5,12 L13.7,13.7 L12,22.5 L10.3,13.7 L1.5,12 L10.3,10.3 Z" />
+    <!-- Luminous cool core spark -->
+    <path
+        android:fillColor="#5E9EFF"
+        android:pathData="M12,9.2 L12.8,11.2 L14.8,12 L12.8,12.8 L12,14.8 L11.2,12.8 L9.2,12 L11.2,11.2 Z" />
+</vector>

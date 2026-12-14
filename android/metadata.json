@@ -1,0 +1,6 @@
+{
+  "name": "Arthur AI",
+  "description": "Native Android AI chat client connecting to an OmniGPT FastAPI backend with a clean neutral dark theme, multi-provider selection, vision uploads, and live SSE streaming.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
