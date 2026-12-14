@@ -49,6 +49,40 @@ jobs:
         working-directory: android
         run: ./gradlew --no-daemon assembleDebug
 
+      - name: Ensure expected debug APK filename
+        working-directory: android
+        shell: bash
+        run: |
+          apk_dir="app/build/outputs/apk/debug"
+          target="$apk_dir/omni.apk"
+
+          echo "Debug APK output directory:"
+          if [ -d "$apk_dir" ]; then
+            ls -la "$apk_dir"
+          else
+            echo "::error::Debug APK output directory does not exist: $apk_dir" >&2
+            exit 1
+          fi
+
+          if [ -f "$target" ]; then
+            echo "Expected APK already exists: $target"
+            exit 0
+          fi
+
+          if [ -e "$target" ]; then
+            echo "::error::Expected APK path exists but is not a file: $target" >&2
+            exit 1
+          fi
+
+          generated_apk="$(find "$apk_dir" -maxdepth 1 -type f -name '*.apk' -print -quit)"
+          if [ -z "$generated_apk" ]; then
+            echo "::error::No .apk file was generated in $apk_dir" >&2
+            exit 1
+          fi
+
+          cp "$generated_apk" "$target"
+          echo "Copied $generated_apk to $target"
+
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
