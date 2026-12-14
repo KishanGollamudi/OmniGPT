@@ -11,12 +11,26 @@ import app as service
 
 
 @pytest.fixture
-def client(monkeypatch):
+def configured_providers(monkeypatch):
+    providers = {
+        "groq": {
+            "name": "Test Provider",
+            "endpoint": "https://upstream.test/v1",
+            "api_key": "upstream-key",
+            "model": "test-model",
+            "vision_model": "test-vision-model",
+        }
+    }
+    monkeypatch.setattr(service, "PROVIDERS", providers)
+    return providers
+
+
+@pytest.fixture
+def client(monkeypatch, configured_providers):
     monkeypatch.setattr(service, "AUTH_SECRET", "test-secret")
     monkeypatch.setattr(service, "ADMIN_USERNAME", "admin")
     monkeypatch.setattr(service, "ADMIN_PASSWORD", "admin-pass")
     monkeypatch.setattr(service, "USER_ACCESS_KEY", "user-key")
-    monkeypatch.setattr(service, "LOCKED_API_KEY", "upstream-key")
     monkeypatch.setattr(service, "ACTIVE_SYSTEM_PROMPT", service.SYSTEM_PROMPT)
     monkeypatch.setattr(service, "ACTIVE_TEMPERATURE", 0.3)
     monkeypatch.setattr(service, "ACTIVE_DEFAULT_MAX_TOKENS", 450)
@@ -95,6 +109,8 @@ class FakeAsyncClient:
 
 
 def test_health_index_and_auth_routes(client):
+    assert service.app.title == "Arthur AI"
+    assert service.SYSTEM_PROMPT.startswith("You are Arthur AI")
     assert client.get("/health").json() == {"status": "ok"}
     assert client.get("/").status_code == 200
 
@@ -189,7 +205,7 @@ def test_admin_settings_usage_and_access(client):
     assert client.get("/api/admin/usage", headers=user).status_code == 403
 
 
-def test_message_content_and_payload_validation():
+def test_message_content_and_payload_validation(configured_providers):
     image = "data:image/webp;base64,AAAA"
     content = [
         {"type": "text", "text": "Describe"},
@@ -207,16 +223,20 @@ def test_message_content_and_payload_validation():
         service.ChatMessage(role="assistant", content="Earlier " * 200),
         service.ChatMessage(role="user", content="Latest"),
     ])
-    payload, saved = service.build_windowed_payload(request, stream=True)
-    assert payload["model"] == service.LOCKED_VISION_MODEL
+    payload, saved, has_image = service.build_windowed_payload(
+        request, stream=True, provider="auto"
+    )
+    assert payload["model"] == "test-vision-model"
+    assert has_image
     assert payload["stream_options"] == {"include_usage": True}
     assert payload["messages"][-1]["content"] == "Latest"
     assert saved == 0
-    plain = service.build_windowed_payload(
+    plain, _, _ = service.build_windowed_payload(
         service.ChatRequest(messages=[service.ChatMessage(role="user", content="Hi")]),
         stream=False,
-    )[0]
-    assert plain["model"] == service.LOCKED_MODEL
+        provider="auto",
+    )
+    assert plain["model"] == "test-model"
     assert "stream_options" not in plain
     with pytest.raises(service.HTTPException):
         service.normalize_message_content([{"type": "image_url", "image_url": {"url": "https://bad.test"}}])
@@ -224,12 +244,11 @@ def test_message_content_and_payload_validation():
         service.normalize_message_content([{"type": "unknown"}])
 
 
-def test_chat_url_headers_and_usage_helpers(monkeypatch):
-    monkeypatch.setattr(service, "LOCKED_API_KEY", "upstream-key")
+def test_chat_url_headers_and_usage_helpers(configured_providers):
     assert service.normalize_chat_completions_url(None).endswith("/v1/chat/completions")
     assert service.normalize_chat_completions_url("https://x.test/v1").endswith("/chat/completions")
     assert service.normalize_chat_completions_url("https://x.test/v1/chat/completions").endswith("/chat/completions")
-    assert service.build_upstream_headers()["Authorization"] == "Bearer upstream-key"
+    assert service.build_upstream_headers("groq")["Authorization"] == "Bearer upstream-key"
     assert service.combine_usage([None, {"prompt_tokens": 3, "completion_tokens": 2}]) == {
         "prompt_tokens": 3, "completion_tokens": 2
     }
@@ -241,12 +260,14 @@ def test_chat_url_headers_and_usage_helpers(monkeypatch):
     assert service.USAGE_STATS["latency_samples"] == 1
 
 
-def test_session_usage_reservations_and_limits(monkeypatch):
+def test_session_usage_reservations_and_limits(configured_providers):
     request = service.ChatRequest(
         session_id="quota",
         messages=[service.ChatMessage(role="user", content="question")],
     )
-    payload, _ = service.build_windowed_payload(request, False)
+    payload, _, _ = service.build_windowed_payload(
+        request, False, provider="auto"
+    )
     reservation = service.reserve_session_usage(request, "user", payload)
     assert reservation[0] == "user:quota"
     service.settle_session_usage(reservation, [{"prompt_tokens": 10, "completion_tokens": 5}])
@@ -302,7 +323,8 @@ def test_chat_sync_success_and_upstream_failure(client, monkeypatch):
     response = FakeResponse(status_code=503, text="unavailable")
     monkeypatch.setattr(service.httpx, "AsyncClient", lambda **_: FakeAsyncClient([response]))
     failed = client.post("/api/chat/sync", headers=auth_headers(), json=request)
-    assert failed.status_code == 503
+    assert failed.status_code == 502
+    assert failed.json()["detail"] == "All configured providers failed: Upstream 503: unavailable"
 
 
 def test_chat_stream_emits_tokens_and_upstream_errors(client, monkeypatch):
@@ -322,7 +344,7 @@ def test_chat_stream_emits_tokens_and_upstream_errors(client, monkeypatch):
     response = FakeResponse(status_code=503, text="unavailable")
     monkeypatch.setattr(service.httpx, "AsyncClient", lambda **_: FakeAsyncClient([response]))
     failed = client.post("/api/chat", headers=auth_headers(), json=request)
-    assert '"error": "Upstream 503: unavailable"' in failed.text
+    assert '"error": "All configured providers failed: Upstream 503: unavailable"' in failed.text
 
 
 def test_chat_limit_and_sse_failure_paths(client, monkeypatch):

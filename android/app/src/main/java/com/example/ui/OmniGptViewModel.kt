@@ -10,10 +10,10 @@ import com.example.data.SessionStore
 import com.example.data.model.ApiResult
 import com.example.data.model.AuthSession
 import com.example.data.model.ChatMessage
-import com.example.data.model.DEFAULT_SERVER_URL
 import com.example.data.model.ImageAttachment
 import com.example.data.model.MessageRole
 import com.example.data.model.ProviderOption
+import com.example.data.model.SERVER_URL
 import com.example.data.model.StreamEvent
 import com.example.ui.components.ArthurOrbState
 import com.example.voice.ArthurVoiceController
@@ -43,7 +43,6 @@ data class OmniGptUiState(
     // Admin login form state
     val username: String = "",
     val password: String = "",
-    val serverUrl: String = DEFAULT_SERVER_URL,
     val isAuthenticating: Boolean = false,
     val loginError: String? = null,
     // Shared chat & provider state
@@ -133,25 +132,15 @@ class OmniGptViewModel(application: Application) : AndroidViewModel(application)
 
     private fun bootstrapSession() {
         viewModelScope.launch {
-            val rawSavedUrl = sessionStore.getSavedServerUrl()
-            val savedServerUrl = apiClient.normalizeAndValidateServerUrl(rawSavedUrl)
-                ?: DEFAULT_SERVER_URL
-            if (savedServerUrl != rawSavedUrl) {
-                sessionStore.saveServerUrl(savedServerUrl)
-            }
+            sessionStore.enforceServerUrl()
             val savedProvider = sessionStore.selectedProviderFlow.first()
             _uiState.update {
                 it.copy(
-                    serverUrl = savedServerUrl,
                     selectedProviderId = savedProvider
                 )
             }
 
-            val savedSession = sessionStore.getSavedSession()?.let { existing ->
-                val cleanUrl = apiClient.normalizeAndValidateServerUrl(existing.serverUrl)
-                    ?: DEFAULT_SERVER_URL
-                existing.copy(serverUrl = cleanUrl)
-            }
+            val savedSession = sessionStore.getSavedSession()
             if (savedSession == null) {
                 _uiState.update { it.copy(authPhase = AuthPhase.Unauthenticated) }
                 return@launch
@@ -239,25 +228,9 @@ class OmniGptViewModel(application: Application) : AndroidViewModel(application)
         _uiState.update { it.copy(password = value, loginError = null) }
     }
 
-    fun onServerUrlChanged(value: String) {
-        _uiState.update { it.copy(serverUrl = value, loginError = null) }
-    }
-
-    fun resetServerUrlToDefault() {
-        _uiState.update { it.copy(serverUrl = DEFAULT_SERVER_URL, loginError = null) }
-    }
-
     fun submitLogin() {
         val state = _uiState.value
         if (state.isAuthenticating) return
-
-        val normalizedUrl = apiClient.normalizeAndValidateServerUrl(state.serverUrl)
-        if (normalizedUrl == null) {
-            _uiState.update {
-                it.copy(loginError = "Enter a valid HTTPS server URL (e.g. $DEFAULT_SERVER_URL).")
-            }
-            return
-        }
 
         val enteredUsername = state.username.trim()
         val enteredPassword = state.password
@@ -270,9 +243,8 @@ class OmniGptViewModel(application: Application) : AndroidViewModel(application)
 
         viewModelScope.launch {
             _uiState.update { it.copy(isAuthenticating = true, loginError = null) }
-            sessionStore.saveServerUrl(normalizedUrl)
 
-            when (val result = apiClient.loginWithAdmin(normalizedUrl, enteredUsername, enteredPassword)) {
+            when (val result = apiClient.loginWithAdmin(SERVER_URL, enteredUsername, enteredPassword)) {
                 is ApiResult.Success -> {
                     val session = result.data
                     sessionStore.saveSession(session)
@@ -282,8 +254,7 @@ class OmniGptViewModel(application: Application) : AndroidViewModel(application)
                             authPhase = AuthPhase.Authenticated(session),
                             isAuthenticating = false,
                             loginError = null,
-                            password = "",
-                            serverUrl = normalizedUrl
+                            password = ""
                         )
                     }
                     loadProviders(session)

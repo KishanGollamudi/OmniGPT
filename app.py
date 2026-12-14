@@ -942,7 +942,7 @@ async def chat_stream(
 
                         if selected_provider:
                             break
-                    except (httpx.TimeoutException, httpx.NetworkError, asyncio.TimeoutError) as error:
+                    except (httpx.TimeoutException, httpx.NetworkError, TimeoutError) as error:
                         last_error = str(error) or "Timed out waiting for the upstream response."
                         if received_token:
                             yield f"data: {json.dumps({'error': last_error})}\n\n"

@@ -3,7 +3,7 @@ package com.example.data.model
 import android.net.Uri
 import java.util.UUID
 
-const val DEFAULT_SERVER_URL = "https://omnigpt-flgo.onrender.com"
+const val SERVER_URL = "https://omnigpt-flgo.onrender.com"
 
 data class AuthSession(
     val token: String,

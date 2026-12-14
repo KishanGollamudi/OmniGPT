@@ -9,20 +9,15 @@
     <string name="placeholder_admin_username">Enter admin username</string>
     <string name="label_password">Password</string>
     <string name="placeholder_password">Enter password</string>
-    <string name="label_server_url">Server URL</string>
-    <string name="placeholder_server_url">https://omnigpt-flgo.onrender.com</string>
     <string name="action_sign_in">Sign In</string>
     <string name="signing_in">Signing in…</string>
     <string name="verifying_session">Restoring session…</string>
     <string name="toggle_password_visibility">Toggle password visibility</string>
-    <string name="reset_default_url">Reset default</string>
-    <string name="server_url_helper">HTTPS endpoint for your FastAPI backend</string>
 
     <!-- Validation & Errors -->
     <string name="error_empty_credentials">Please enter both Admin Username and Password.</string>
-    <string name="error_invalid_server_url">Enter a valid HTTPS server URL.</string>
     <string name="error_session_expired">Session expired. Please sign in again.</string>
-    <string name="error_network_generic">Unable to reach the server. Check your connection and Server URL.</string>
+    <string name="error_network_generic">Unable to reach the server. Check your connection.</string>
     <string name="error_camera_permission_denied">Camera permission is required to capture a photo.</string>
     <string name="error_image_processing">Could not process the selected image.</string>
 

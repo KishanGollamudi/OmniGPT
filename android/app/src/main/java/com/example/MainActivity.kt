@@ -71,8 +71,6 @@ fun OmniGptApp(
                     uiState = uiState,
                     onUsernameChange = viewModel::onUsernameChanged,
                     onPasswordChange = viewModel::onPasswordChanged,
-                    onServerUrlChange = viewModel::onServerUrlChanged,
-                    onResetServerUrl = viewModel::resetServerUrlToDefault,
                     onSignInClick = viewModel::submitLogin
                 )
             }

@@ -1,7 +1,7 @@
 package com.example
 
 import com.example.data.OmniGptApiClient
-import com.example.data.model.DEFAULT_SERVER_URL
+import com.example.data.model.SERVER_URL
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -31,10 +31,10 @@ class ApiEndpointTest {
     fun `buildEndpointUrl resolves all four backend routes cleanly`() {
         val client = OmniGptApiClient()
         val messyBases = listOf(
-            DEFAULT_SERVER_URL,
-            "$DEFAULT_SERVER_URL/",
-            "$DEFAULT_SERVER_URL/api",
-            "$DEFAULT_SERVER_URL/login"
+            SERVER_URL,
+            "$SERVER_URL/",
+            "$SERVER_URL/api",
+            "$SERVER_URL/login"
         )
         for (base in messyBases) {
             assertEquals(

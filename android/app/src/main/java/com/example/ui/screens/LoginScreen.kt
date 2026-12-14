@@ -23,7 +23,6 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Person
@@ -32,7 +31,6 @@ import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -40,7 +38,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -62,10 +59,8 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.R
-import com.example.data.model.DEFAULT_SERVER_URL
 import com.example.ui.OmniGptUiState
 import com.example.ui.components.PolarisMark
-import com.example.ui.theme.MonoFontFamily
 import com.example.ui.theme.OmniGptThemeTokens
 
 @Composable
@@ -73,8 +68,6 @@ fun LoginScreen(
     uiState: OmniGptUiState,
     onUsernameChange: (String) -> Unit,
     onPasswordChange: (String) -> Unit,
-    onServerUrlChange: (String) -> Unit,
-    onResetServerUrl: () -> Unit,
     onSignInClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -227,78 +220,6 @@ fun LoginScreen(
                             .fillMaxWidth()
                             .testTag("admin_password_input")
                     )
-
-                    HorizontalDivider(color = extended.hairlineBorder)
-
-                    // Editable Server URL Section
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = stringResource(R.string.label_server_url),
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            if (uiState.serverUrl.trim().trimEnd('/') != DEFAULT_SERVER_URL) {
-                                TextButton(
-                                    onClick = onResetServerUrl,
-                                    modifier = Modifier.testTag("reset_server_url_button")
-                                ) {
-                                    Text(
-                                        text = stringResource(R.string.reset_default_url),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.primary
-                                    )
-                                }
-                            }
-                        }
-
-                        OutlinedTextField(
-                            value = uiState.serverUrl,
-                            onValueChange = onServerUrlChange,
-                            placeholder = {
-                                Text(
-                                    text = stringResource(R.string.placeholder_server_url),
-                                    color = extended.dimText,
-                                    fontFamily = MonoFontFamily
-                                )
-                            },
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = Icons.Outlined.Dns,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            },
-                            singleLine = true,
-                            textStyle = MaterialTheme.typography.bodyMedium.copy(
-                                fontFamily = MonoFontFamily,
-                                color = MaterialTheme.colorScheme.onBackground
-                            ),
-                            keyboardOptions = KeyboardOptions(
-                                keyboardType = KeyboardType.Uri,
-                                imeAction = ImeAction.Done
-                            ),
-                            keyboardActions = KeyboardActions(
-                                onDone = { onSignInClick() }
-                            ),
-                            colors = neutralDarkTextFieldColors(),
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("server_url_input")
-                        )
-
-                        Text(
-                            text = stringResource(R.string.server_url_helper),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = extended.dimText,
-                            modifier = Modifier.padding(start = 4.dp, top = 2.dp)
-                        )
-                    }
 
                     // Inline HTTP Status & Server Detail Error Banner
                     AnimatedVisibility(visible = uiState.loginError != null) {
