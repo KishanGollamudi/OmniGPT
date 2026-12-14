@@ -84,7 +84,7 @@ INDEX_FILE = (
 )
 
 SYSTEM_PROMPT = (
-    "You are OmniGPT, a helpful general-purpose assistant. Support coding, "
+    "You are Arthur AI, a helpful general-purpose assistant. Support coding, "
     "general questions, DevOps, and SRE. Be clear, accurate, and appropriately concise."
 )
 ACTIVE_SYSTEM_PROMPT = SYSTEM_PROMPT
@@ -102,7 +102,7 @@ USAGE_STATS: dict[str, Any] = {
     "latency_samples": 0,
 }
 
-app = FastAPI(title="OmniGPT", version="2.0.0")
+app = FastAPI(title="Arthur AI", version="2.0.0")
 LOGGER = logging.getLogger(__name__)
 
 

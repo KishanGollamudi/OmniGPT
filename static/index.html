@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <link rel="icon" type="image/svg+xml" href="/static/logo-north-star.svg" />
-  <title>OmniGPT // Terminal</title>
+  <title>Arthur AI // Terminal</title>
   <style>
     :root {
       --bg-base: #141413;
@@ -1264,12 +1264,12 @@
   <section id="loginGate">
     <canvas id="loginCanvas" class="login-canvas" aria-hidden="true"></canvas>
     <div class="login-content">
-      <div class="login-eyebrow">✦ OMNIGPT WORKSPACE</div>
+      <div class="login-eyebrow">✦ ARTHUR AI WORKSPACE</div>
       <h1 class="login-welcome"><span>Welcome back,</span><span class="login-name">Kishan Gollamudi</span></h1>
       <p class="login-subtitle">Sign in below to enter your personal AI command center.</p>
       <form id="loginForm" class="login-card">
-        <h1 class="login-brand"><img src="/static/logo-north-star.svg" alt="OmniGPT North Pole Star" /><span>OmniGPT</span></h1>
-        <p>Sign in to open OmniGPT.</p>
+        <h1 class="login-brand"><img src="/static/logo-north-star.svg" alt="Arthur AI North Pole Star" /><span>Arthur AI</span></h1>
+        <p>Sign in to open Arthur AI.</p>
         <label for="loginUsername">Username</label>
         <input id="loginUsername" class="field" autocomplete="username" />
         <label for="loginPassword">Password or user access key</label>
@@ -1283,9 +1283,9 @@
   <div id="appShell" class="app-shell hidden">
     <header class="topbar">
       <div class="brand">
-        <img class="brand-mark" src="/static/logo-north-star.svg" alt="OmniGPT North Pole Star" />
+        <img class="brand-mark" src="/static/logo-north-star.svg" alt="Arthur AI North Pole Star" />
         <div>
-          <div class="brand-title">OmniGPT</div>
+          <div class="brand-title">Arthur AI</div>
           <div class="brand-sub">DevOps &amp; SRE Console</div>
         </div>
       </div>
@@ -1360,7 +1360,7 @@
 
     <main id="chatViewport" class="chat-viewport">
       <div id="emptyState" class="empty-state">
-        <section class="hero" aria-label="OmniGPT welcome">
+        <section class="hero" aria-label="Arthur AI welcome">
           <div class="orb-stage">
             <canvas id="orbCanvas" aria-hidden="true"></canvas>
           </div>
@@ -2684,9 +2684,9 @@
     }
 
     function safeMarkdownTitle(title) {
-      return String(title || "OmniGPT runbook")
+      return String(title || "Arthur AI runbook")
         .replace(/[\r\n#`]+/g, " ")
-        .trim() || "OmniGPT runbook";
+        .trim() || "Arthur AI runbook";
     }
 
     function buildAssistantMarkdown(index) {
@@ -2702,7 +2702,7 @@
     function buildThreadMarkdown() {
       const title = safeMarkdownTitle(activeSession.title);
       const thread = messages.filter(message => messageText(message.content).trim()).map(message =>
-        `## ${message.role === "user" ? "User" : "OmniGPT"}\n\n${messageText(message.content).trim()}`
+        `## ${message.role === "user" ? "User" : "Arthur AI"}\n\n${messageText(message.content).trim()}`
       );
       return `# ${title}\n\n${thread.join("\n\n")}\n`;
     }
@@ -2721,7 +2721,7 @@
       const link = document.createElement("a");
       const url = URL.createObjectURL(new Blob([markdown], { type: "text/markdown;charset=utf-8" }));
       link.href = url;
-      link.download = `${slug || "omnigpt-runbook"}.md`;
+      link.download = `${slug || "arthur-ai-runbook"}.md`;
       document.body.appendChild(link);
       link.click();
       link.remove();
@@ -2755,7 +2755,7 @@
 
         const meta = document.createElement("div");
         meta.className = "msg-meta";
-        meta.textContent = msg.role === "user" ? "you" : "omnigpt";
+        meta.textContent = msg.role === "user" ? "you" : "Arthur AI";
 
         const bubble = document.createElement("div");
         bubble.className = "bubble";
@@ -2787,7 +2787,7 @@
           summary.textContent = isBusy && idx === messages.length - 1 ? "Thinking · generating response" : "Response status";
           const detail = document.createElement("p");
           detail.textContent = isBusy && idx === messages.length - 1
-            ? "OmniGPT is generating a response."
+            ? "Arthur AI is generating a response."
             : "Generation status only; internal reasoning is not exposed.";
           thinking.append(summary, detail);
           row.appendChild(thinking);
